@@ -18,6 +18,7 @@ async function setup(publicAccess = false) {
     "202610310001_phase2.sql",
     "202610310002_device_workflows.sql",
     "202611180001_water_quality_telemetry.sql",
+    "202612080001_vibration_telemetry.sql",
   ])
     await db.exec(
       await readFile(
@@ -156,6 +157,16 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
       turbidity_voltage: 4.44,
       turbidity_ntu: null,
       water_level_raw: 1023,
+      piezo_raw: 321,
+      piezo_detected: true,
+    });
+    Object.assign(p.nodes[1], {
+      ph_value: 6.9,
+      tds_ppm: 61.25,
+      turbidity_voltage: 4.18,
+      water_level_raw: 980,
+      piezo_raw: 507,
+      piezo_detected: false,
     });
     const result = await db.query("select ingest_telemetry($1,$2) as result", [
       gateway,
@@ -178,7 +189,7 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
     assert.deepEqual(
       (
         await db.query(
-          "select ph_value,tds_ppm,turbidity_voltage,turbidity_ntu,water_level_raw from node_telemetry where node_id=$1",
+          "select ph_value,tds_ppm,turbidity_voltage,turbidity_ntu,water_level_raw,piezo_raw,piezo_detected from node_telemetry where node_id=$1",
           [p.nodes[0].node_id],
         )
       ).rows[0],
@@ -188,6 +199,24 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
         turbidity_voltage: "4.44",
         turbidity_ntu: null,
         water_level_raw: "1023",
+        piezo_raw: "321",
+        piezo_detected: true,
+      },
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          "select ph_value,tds_ppm,turbidity_voltage,water_level_raw,piezo_raw,piezo_detected from node_telemetry where node_id=$1",
+          [p.nodes[1].node_id],
+        )
+      ).rows[0],
+      {
+        ph_value: "6.9",
+        tds_ppm: "61.25",
+        turbidity_voltage: "4.18",
+        water_level_raw: "980",
+        piezo_raw: "507",
+        piezo_detected: false,
       },
     );
     const bad = await packet(db, 2);

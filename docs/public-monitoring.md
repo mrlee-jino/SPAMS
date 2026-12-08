@@ -4,12 +4,12 @@
 
 The home page and `/live` now show public database records without sign-in. `/demo` is the separate fixed-data preview. `/login` redirects to the public home page; authentication cookies and session refresh are no longer used.
 
-Apply the Phase 2 migrations in order in Supabase SQL Editor. If Phase 2's first two migrations are already applied, run:
+Apply the migrations in order in Supabase SQL Editor. If Phase 2's first two migrations are already applied, run:
 
 1. `202610310003_public_monitoring.sql`
 2. `202610310004_research_jobs.sql`
-
-For water-quality telemetry fields, also apply `202611180001_water_quality_telemetry.sql`.
+3. `202611180001_water_quality_telemetry.sql`
+4. `202612080001_vibration_telemetry.sql`
 
 The public-monitoring migration marks existing/new ponds public by default, as requested. An owner can set `ponds.is_public=false` through SQL Editor to hide a pond and its descendant records. RLS grants anonymous SELECT only for public pond telemetry, device status, forecasts and alerts. It grants no access to memberships, credentials, command requests or audit events. Anonymous writes are denied. The server dashboard uses the publishable key under anonymous RLS, never a service-key read bypass.
 
@@ -36,11 +36,11 @@ Device provisioning is done through trusted SQL administration: generate a rando
 
 ## Connect the two-node ESP32 gateway
 
-The public website is already connected to Supabase: its dashboard lists the registered pond, gateway, and nodes. It currently has no telemetry rows, so the node cards and charts correctly show empty data. The ESP32 must send telemetry to the authenticated SPAMS API; do **not** send it directly to the Supabase `/rest/v1/` URL or put a Supabase key in firmware.
+The public website reads the registered pond, gateway, nodes, and telemetry from Supabase. Empty or unavailable readings are shown as such; they are never replaced with simulated values. The ESP32 must send telemetry to the authenticated SPAMS API; do **not** send it directly to the Supabase `/rest/v1/` URL or put a Supabase key in firmware.
 
 1. **Check the server configuration.** In Vercel project settings, set `NEXT_PUBLIC_SUPABASE_URL` to `https://ehywonnrovbbowevfjsz.supabase.co`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the project's publishable key, and `SUPABASE_SECRET_KEY` to the project's server-side secret key. The secret key is only for the server; never use it in the ESP32 sketch or browser. Redeploy after changing variables. The public website's current database records confirm that its public URL/key are already working, but device ingestion also needs `SUPABASE_SECRET_KEY`.
 
-2. **Apply the telemetry migration.** In the Supabase SQL Editor, run `supabase/migrations/202611180001_water_quality_telemetry.sql` if it has not already been applied. This adds the pH, TDS, turbidity, and raw water-level columns used by this firmware. The column additions are safe to rerun if one or more already exist.
+2. **Apply the telemetry migrations.** In the Supabase SQL Editor, run `supabase/migrations/202611180001_water_quality_telemetry.sql` and then `supabase/migrations/202612080001_vibration_telemetry.sql` if they have not already been applied. They add the water-quality/raw-level and vibration fields to the table and ingestion function. The column additions are safe to rerun.
 
 3. **Generate a private device token locally.** In a private PowerShell terminal with Node.js installed, run:
 
@@ -60,14 +60,14 @@ The public website is already connected to Supabase: its dashboard lists the reg
 
    The gateway UUID above is the registered **Central gateway 01**. Run the insert once per token. Never paste the raw token into SQL, chat, source control, or Vercel.
 
-4. **Configure and flash the firmware.** In [the supplied ESP32 code bundle](../SPAMS_All_CopyPaste_Codes%20%282%29.md), set the Wi-Fi SSID/password and `DEVICE_TOKEN`. Its node UUIDs are already set to the two registered live nodes. Keep `API_URL` pointed at `https://spams-tawny.vercel.app/api/device/telemetry`; the Supabase REST URL is not the firmware endpoint. Flash the gateway, then open Arduino IDE Serial Monitor at 115200 baud. This prototype reports temperature, TDS, turbidity voltage, pH only after calibration, and raw water-level ADC. It deliberately sends `water_level_m` as null until you calibrate ADC counts to meters. The live node cards show raw counts when calibrated meters are unavailable. A reading of `0` counts is a zero ADC input, not a calibrated water height; verify the sensor output is wired to GPIO 33 (and shares ground with the ESP32).
+4. **Configure and flash the firmware.** In [the supplied ESP32 code bundle](../SPAMS_All_CopyPaste_Codes%20%282%29.md), set the Wi-Fi SSID/password and `DEVICE_TOKEN`. Its node UUIDs are already set to the two registered live nodes. Keep `API_URL` pointed at `https://spams-tawny.vercel.app/api/device/telemetry`; the Supabase REST URL is not the firmware endpoint. Flash the gateway, then open Arduino IDE Serial Monitor at 115200 baud. The gateway forwards temperature, pH, TDS, turbidity voltage, raw water-level ADC, and vibration raw/detected values only when the corresponding ESP-NOW valid-mask bit is set. It sends `water_level_m`, node battery, and turbidity NTU as null; those are not calibrated/measured by this firmware. An HTTP 201 only confirms the packet was accepted; it does not mean every sensor field was non-null. Check the logged `validMask` and the node firmware's sensor reads/wiring when readings remain null: pH `0x04`, TDS `0x02`, turbidity `0x08`, raw level `0x10`, vibration `0x20`. A clear bit intentionally produces a null value; do not force a value for an invalid sensor.
 
 5. **Confirm ingestion.** After a new sample reaches the gateway, Serial Monitor should show `Cloud HTTP 201` and an accepted response with `"source":"hardware"`. An identical retry can return HTTP 200 as a duplicate. Then run this read-only query in Supabase SQL Editor:
 
    ```sql
-   select n.label, t.sampled_at, t.temperature_c, t.water_level_m,
-          t.ph_value, t.tds_ppm, t.turbidity_voltage, t.water_level_raw,
-          t.sensor_health, t.received_at
+   select n.label, t.sampled_at, t.temperature_c, t.ph_value, t.tds_ppm,
+          t.turbidity_voltage, t.water_level_raw, t.piezo_raw,
+          t.piezo_detected, t.received_at
    from public.node_telemetry t
    join public.nodes n on n.id = t.node_id
    where n.gateway_id = 'a108c87f-76be-46e9-82f4-c0aaa9000306'
@@ -75,7 +75,7 @@ The public website is already connected to Supabase: its dashboard lists the reg
    limit 10;
    ```
 
-6. **Verify the website.** Refresh `https://spams-tawny.vercel.app/`. The public workspace polls every 30 seconds and also refreshes on database Realtime events. Open each node card for pH, TDS, turbidity, and raw ADC details; those values are not shown as calibrated measurements unless calibration data is available.
+6. **Verify the website.** Refresh `https://spams-tawny.vercel.app/`. The public workspace polls every 30 seconds and also refreshes on database Realtime events. Open each node card to see pH, TDS, turbidity voltage, raw water-level ADC and vibration readings. NTU, calibrated meters, and node battery are not displayed because the current firmware does not measure them.
 
 If the ESP32 receives HTTP 401, verify the token was inserted as its SHA-256 hash and that it is copied correctly into the sketch. HTTP 503 usually means `SUPABASE_SECRET_KEY` is missing from Vercel or the deployment needs redeploying. HTTP 422 means to check node UUID assignment, the latest migration, timestamps, and sensor value ranges. For a negative status such as `-1`, no HTTP response reached the sketch. The current Vercel certificate is issued by Google Trust Services (`WR1`); the supplied sketch trusts its GTS Root R1 CA as well as the existing roots. If the TLS diagnostic reports X509 verification failure, make sure this updated certificate block is in the sketch and re-upload it. The sketch also prints its local IP, DNS result, HTTPClient error string, and TLS library detail: check that it receives a non-`0.0.0.0` IP, resolves `spams-tawny.vercel.app`, has internet access (no captive portal/firewall), and has the current system time before HTTPS. Do not turn off certificate verification with `setInsecure()`. Share only diagnostic lines if asking for help—never share the device token or secret key. If a device token was pasted into a shared editor/chat, revoke its credential row and issue a new token before continuing.
 
@@ -109,8 +109,8 @@ Analytics and Overview provide a paginated CSV export with an optional local-tim
 
 ## Validation
 
-Local validation covers migrations/RLS, denied private-table reads and public writes, simulation provenance, forecasts and persistence metrics, alert publication, pagination, CSV escaping, and the simulator protocol. Chromium checks with local mocked database responses verify anonymous browsing, all nine tabs at desktop/mobile sizes, a complete 1,201-row CSV download, simulation labels, empty/error states and disabled public controls. These do not establish that hosted migrations, scheduling, Realtime or physical sensors have been activated.
+Local validation covers migrations/RLS, denied private-table reads and public writes, simulation provenance, forecasts and persistence metrics, alert publication, pagination, CSV escaping, and the simulator protocol. Browser checks with local mocked database responses verify anonymous browsing, dashboard tabs at desktop/mobile sizes, a complete 1,201-row CSV download, simulation labels, empty/error states and disabled public controls. These do not establish that hosted migrations, scheduling, Realtime or physical sensors have been activated.
 
 ## First physical test
 
-You reported a newly bought ESP32 and a DS18B20 module that is not wired yet. Start with [the DS18B20 commissioning guide](hardware-first-node.md). Confirm the board and module pin labels before choosing GPIOs. Water-level sensor selection, ESP-NOW firmware, gateway forwarding, battery instrumentation, pump commissioning, six-node field reliability, and hydroacoustic validation remain physical integration work. None is claimed complete by these software changes.
+The gateway-to-Vercel HTTPS path is already confirmed working. When a packet is accepted but optional sensor readings remain null, check the gateway's logged ESP-NOW `validMask` and the node firmware's sensor reads/wiring; a successful HTTP response alone does not confirm that sensors produced valid values. Do not disable TLS verification or force invalid sensors into non-null values. Node firmware changes and physical sensor validation remain outside this dashboard change.

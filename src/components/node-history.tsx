@@ -13,8 +13,6 @@ import type { Observation } from "@/lib/dashboard";
 
 const sensors = [
   { key: "temperature_c", label: "Temperature", unit: "°C", color: "#39d3b5" },
-  { key: "water_level_m", label: "Water level", unit: "m", color: "#73b8fa" },
-  { key: "water_level_raw", label: "Raw level", unit: "ADC", color: "#b69df8" },
   { key: "ph_value", label: "pH", unit: "", color: "#e7bb67" },
   { key: "tds_ppm", label: "TDS", unit: "ppm", color: "#52c5e8" },
   {
@@ -23,8 +21,18 @@ const sensors = [
     unit: "V",
     color: "#ed8eb2",
   },
-  { key: "turbidity_ntu", label: "Turbidity", unit: "NTU", color: "#f08d5e" },
-  { key: "battery_percent", label: "Node battery", unit: "%", color: "#a9ce75" },
+  {
+    key: "water_level_raw",
+    label: "Water level raw",
+    unit: "ADC",
+    color: "#b69df8",
+  },
+  {
+    key: "piezo_raw",
+    label: "Vibration raw",
+    unit: "ADC",
+    color: "#a9ce75",
+  },
 ] as const satisfies readonly {
   key: keyof Observation;
   label: string;
@@ -39,7 +47,10 @@ function numericValue(value: unknown): number | null {
 }
 
 function timestampLabel(value: string) {
-  return new Date(value).toLocaleString();
+  return new Date(value).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
 }
 
 export function NodeHistory({
@@ -65,6 +76,11 @@ export function NodeHistory({
       (observation) => numericValue(observation[sensor.key]) !== null,
     ),
   );
+  const hasVibrationDetection = observations.some(
+    (observation) =>
+      observation.piezo_detected !== null &&
+      observation.piezo_detected !== undefined,
+  );
 
   return (
     <div className="node-history">
@@ -75,20 +91,20 @@ export function NodeHistory({
               <thead>
                 <tr>
                   <th>Sampled at</th>
-                  {sensors.map((sensor) => (
+                  {availableSensors.map((sensor) => (
                     <th key={sensor.key}>
                       {sensor.label}
                       {sensor.unit ? ` (${sensor.unit})` : ""}
                     </th>
                   ))}
-                  <th>Health</th>
+                  {hasVibrationDetection && <th>Vibration detected</th>}
                 </tr>
               </thead>
               <tbody>
                 {visibleRows.map((observation) => (
                   <tr key={observation.id}>
                     <td>{timestampLabel(observation.sampled_at)}</td>
-                    {sensors.map((sensor) => {
+                    {availableSensors.map((sensor) => {
                       const value = numericValue(observation[sensor.key]);
                       return (
                         <td key={sensor.key}>
@@ -96,15 +112,22 @@ export function NodeHistory({
                         </td>
                       );
                     })}
-                    <td>{observation.sensor_health}</td>
+                    {hasVibrationDetection && (
+                      <td>
+                        {observation.piezo_detected == null
+                          ? "—"
+                          : observation.piezo_detected
+                            ? "Yes"
+                            : "No"}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="node-history-note">
-            Latest {visibleRows.length} readings from the last 24 hours. Charts
-            below use the available history for this node.
+            Latest {visibleRows.length} readings from the last 24 hours.
           </p>
         </>
       ) : (

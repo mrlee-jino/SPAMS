@@ -42,6 +42,8 @@ export interface Observation {
   turbidity_voltage?: number | null;
   turbidity_ntu?: number | null;
   water_level_raw?: number | null;
+  piezo_raw?: number | null;
+  piezo_detected?: boolean | null;
   sensor_health: "healthy" | "degraded" | "failed";
 }
 export interface AcousticSample {
@@ -115,13 +117,6 @@ export interface DashboardSnapshot {
   alerts: PondAlert[];
   forecast: StoredForecast | null;
   fetchedAt: string;
-}
-export const FULL_WATER_LEVEL_RAW = 1500;
-export function waterLevelPercentFromRaw(
-  raw: number | null | undefined,
-): number | null {
-  if (raw === null || raw === undefined || !Number.isFinite(raw)) return null;
-  return Math.min(100, Math.max(0, Math.round((raw / FULL_WATER_LEVEL_RAW) * 100)));
 }
 export function freshness(
   timestamp: string | null,

@@ -198,6 +198,9 @@
     ) {
       throw new Error("Invalid water level ADC value");
     }
+    if (result.piezo_raw !== null && !Number.isInteger(result.piezo_raw)) {
+      throw new Error("Invalid vibration ADC value");
+    }
 
       return result;
     });

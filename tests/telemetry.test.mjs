@@ -4,7 +4,6 @@ import { parseTelemetry } from "../src/lib/telemetry.ts";
 import {
   freshness,
   hourlyMeans,
-  waterLevelPercentFromRaw,
 } from "../src/lib/dashboard.ts";
 const now = Date.parse("2026-10-31T10:00:00Z");
 const id = "11111111-1111-4111-8111-111111111111";
@@ -38,7 +37,13 @@ function packet() {
 test("validates nullable sensors, optional acoustic data and strips extra fields", () => {
   const input = packet();
   input.nodes[0].temperature_c = null;
+  input.nodes[0].ph_value = 7.2;
+  input.nodes[0].tds_ppm = 58.5;
+  input.nodes[0].turbidity_voltage = 4.44;
+  input.nodes[0].turbidity_ntu = null;
   input.nodes[0].water_level_raw = 1023;
+  input.nodes[0].piezo_raw = 321;
+  input.nodes[0].piezo_detected = true;
   input.nodes[0].acoustic = {
     echo_us: 1400,
     amplitude: 0.4,
@@ -48,7 +53,13 @@ test("validates nullable sensors, optional acoustic data and strips extra fields
   input.gateway.extra = "ignored";
   const result = parseTelemetry(input, now);
   assert.equal(result.nodes[0].temperature_c, null);
+  assert.equal(result.nodes[0].ph_value, 7.2);
+  assert.equal(result.nodes[0].tds_ppm, 58.5);
+  assert.equal(result.nodes[0].turbidity_voltage, 4.44);
+  assert.equal(result.nodes[0].turbidity_ntu, null);
   assert.equal(result.nodes[0].water_level_raw, 1023);
+  assert.equal(result.nodes[0].piezo_raw, 321);
+  assert.equal(result.nodes[0].piezo_detected, true);
   assert.equal(result.nodes[0].acoustic.quality, "usable");
   assert.equal("extra" in result.gateway, false);
 });
@@ -61,6 +72,8 @@ test("rejects invalid ranges, duplicate nodes, timestamp replay windows and non-
     (p) => (p.gateway.sampled_at = "2026-10-29T00:00:00Z"),
     (p) => (p.gateway.sampled_at = "2026-11-01T00:00:00Z"),
     (p) => (p.nodes[0].water_level_m = -1),
+    (p) => (p.nodes[0].piezo_raw = 100.5),
+    (p) => (p.nodes[0].piezo_raw = 4096),
     (p) => (p.gateway.sequence = 1.5),
     (p) =>
       (p.nodes[0].acoustic = {
@@ -83,13 +96,6 @@ test("freshness distinguishes missing, fresh, stale and offline observations", (
     freshness(new Date(now - 16 * 60000).toISOString(), now),
     "offline",
   );
-});
-test("water-level raw counts map to bounded fullness percentages", () => {
-  assert.equal(waterLevelPercentFromRaw(null), null);
-  assert.equal(waterLevelPercentFromRaw(0), 0);
-  assert.equal(waterLevelPercentFromRaw(750), 50);
-  assert.equal(waterLevelPercentFromRaw(1500), 100);
-  assert.equal(waterLevelPercentFromRaw(1800), 100);
 });
 test("hourly means weight nodes equally and exclude failed readings", () => {
   const readings = [

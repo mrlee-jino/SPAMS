@@ -7,44 +7,28 @@ import {
   ShieldCheck,
   Radio,
   Thermometer,
-  Droplets,
-  Battery,
 } from "lucide-react";
 import { browserSupabase } from "@/lib/supabase/browser";
 import {
   ageLabel,
   freshness,
-  FULL_WATER_LEVEL_RAW,
-  waterLevelPercentFromRaw,
   type DashboardSnapshot,
 } from "@/lib/dashboard";
 import { Badge, Panel } from "./ui";
 import { LiveChart } from "./live-chart";
 import { NodeHistory } from "./node-history";
 import { TelemetryExport } from "./telemetry-export";
-import {
-  SIMULATED_GATEWAY_BATTERY_PERCENT,
-  SIMULATED_GATEWAY_BATTERY_VOLTAGE,
-  useSimulatedPanelVoltage,
-} from "./use-simulated-power";
 const tabs = [
   "Overview",
   "Nodes",
   "Analytics",
   "Predictions",
-  "Hydroacoustics",
-  "Power",
   "Alerts",
   "Settings",
 ] as const;
 type Tab = (typeof tabs)[number];
-const expectedAcousticProfile = [
-  { slot: 1, echoUs: 1480, amplitude: 0.4, validReturns: 90 },
-  { slot: 2, echoUs: 1492, amplitude: 0.4, validReturns: 90 },
-] as const;
 export function LiveWorkspace() {
   const [tab, setTab] = useState<Tab>("Overview");
-  const panelVoltage = useSimulatedPanelVoltage();
   const [snapshot, setSnapshot] = useState<DashboardSnapshot | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -138,25 +122,18 @@ export function LiveWorkspace() {
   const gateway = snapshot?.gateway;
   const activeNode = snapshot?.nodes.find((n) => n.id === nodeId);
   const readings = useMemo(() => snapshot?.latest ?? [], [snapshot]);
-  const nodeOne = snapshot?.nodes.find((n) => n.slot === 1);
-  const nodeOneSample = readings.find((r) => r.node_id === nodeOne?.id);
-  const showExpectedAcousticProfile =
-    freshness(nodeOneSample?.sampled_at ?? null, now) === "online";
-  const valid = readings.filter(
-    (t) =>
-      freshness(t.sampled_at, now) === "online" &&
-      t.sensor_health === "healthy",
+  const freshReadings = readings.filter(
+    (reading) => freshness(reading.sampled_at, now) === "online",
   );
-  const mean = (key: "temperature_c" | "water_level_m") => {
-    const values = valid
-      .map((v) => v[key])
-      .filter((v): v is number => v !== null);
-    return values.length
-      ? (values.reduce((a, b) => a + Number(b), 0) / values.length).toFixed(
-          key === "temperature_c" ? 1 : 2,
-        )
-      : "—";
-  };
+  const temperatures = freshReadings
+    .map((reading) => reading.temperature_c)
+    .filter((value): value is number => value !== null);
+  const meanTemperature = temperatures.length
+    ? (
+        temperatures.reduce((sum, value) => sum + Number(value), 0) /
+        temperatures.length
+      ).toFixed(1)
+    : "—";
   const choose = (next: Tab) => {
     setTab(next);
     setNodeId(null);
@@ -305,31 +282,22 @@ export function LiveWorkspace() {
                 <div className="metrics-grid">
                   {[
                     {
-                      label: "Fresh mean temperature",
-                      value: mean("temperature_c"),
+                      label: "Recent mean temperature",
+                      value: meanTemperature,
                       unit: "°C",
                       icon: Thermometer,
                     },
                     {
-                      label: "Fresh mean water level",
-                      value: mean("water_level_m"),
-                      unit: "m",
-                      icon: Droplets,
-                    },
-                    {
-                      label: "Fresh healthy nodes",
-                      value: String(valid.length),
+                      label: "Recently reporting nodes",
+                      value: String(freshReadings.length),
                       unit: `/ ${snapshot.nodes.length}`,
                       icon: Radio,
                     },
                     {
-                      label: "Gateway battery",
-                      value:
-                        gateway.battery_percent === null
-                          ? "—"
-                          : String(gateway.battery_percent),
-                      unit: "%",
-                      icon: Battery,
+                      label: "Gateway last seen",
+                      value: ageLabel(gateway.last_seen_at, now),
+                      unit: "",
+                      icon: ShieldCheck,
                     },
                   ].map((m) => (
                     <article className="metric" key={m.label}>
@@ -342,9 +310,9 @@ export function LiveWorkspace() {
                         <small>{m.unit}</small>
                       </div>
                       <p>
-                        {m.label === "Gateway battery"
-                          ? `Sample ${ageLabel(gateway.last_sample_at, now)}`
-                          : "Only healthy samples ≤90 seconds old"}
+                        {m.label === "Gateway last seen"
+                          ? "Gateway heartbeat"
+                          : "Based on samples ≤90 seconds old"}
                       </p>
                     </article>
                   ))}
@@ -353,9 +321,6 @@ export function LiveWorkspace() {
                   {snapshot.nodes.map((n) => {
                     const reading = readings.find((t) => t.node_id === n.id);
                     const status = freshness(reading?.sampled_at ?? null, now);
-                    const levelPercent = waterLevelPercentFromRaw(
-                      reading?.water_level_raw,
-                    );
                     return (
                       <button
                         className="node-card live-node"
@@ -392,49 +357,15 @@ export function LiveWorkspace() {
                             </strong>
                           </div>
                           <div>
-                            <span className="pond-level-label">
-                              <Droplets size={13} /> Pond level
-                            </span>
+                            <span>pH</span>
                             <strong>
-                              {levelPercent ?? "—"}
-                              <small>{levelPercent === null ? "" : "%"}</small>
+                              {reading?.ph_value ?? "—"}
                             </strong>
-                            <div
-                              className={`pond-level-gauge${levelPercent === null ? " unavailable" : ""}`}
-                              role="img"
-                              aria-label={
-                                levelPercent === null
-                                  ? "Pond level unavailable; no raw sensor reading"
-                                  : `Estimated pond fullness ${levelPercent} percent; full reference is 1500 ADC counts`
-                              }
-                              title="Estimated from raw ADC; 1500 counts represents full"
-                            >
-                              <span
-                                style={{
-                                  width: `${levelPercent ?? 0}%`,
-                                }}
-                              />
-                            </div>
-                            <small className="pond-level-raw">
-                              {reading?.water_level_raw == null
-                                ? "No raw reading"
-                                : `${reading.water_level_raw} / ${FULL_WATER_LEVEL_RAW} ADC`}
-                            </small>
                           </div>
                         </div>
                         <div className="node-footer">
-                          <span>
-                            {ageLabel(reading?.sampled_at ?? null, now)}
-                          </span>
-                          <span>
-                            {reading?.sensor_health ?? "No sensor data"}
-                          </span>
+                          <span>Sample {ageLabel(reading?.sampled_at ?? null, now)}</span>
                         </div>
-                        {status !== "online" && reading && (
-                          <p className="stale-note">
-                            Last known sample · excluded from fresh mean
-                          </p>
-                        )}
                       </button>
                     );
                   })}
@@ -454,43 +385,76 @@ export function LiveWorkspace() {
                         (r) => r.node_id === activeNode.id,
                       );
                       return (
-                        <div className="prose">
-                          <p>
-                            Temperature: {reading?.temperature_c ?? "—"} °C ·
-                            calibrated water level:{" "}
-                            {reading?.water_level_m ?? "—"} m
+                        <>
+                          <div className="node-readings">
+                            {[
+                              {
+                                label: "Temperature",
+                                value: reading?.temperature_c,
+                                unit: "°C",
+                              },
+                              {
+                                label: "pH",
+                                value: reading?.ph_value,
+                                unit: "",
+                              },
+                              {
+                                label: "TDS",
+                                value: reading?.tds_ppm,
+                                unit: "ppm",
+                              },
+                              {
+                                label: "Turbidity voltage",
+                                value: reading?.turbidity_voltage,
+                                unit: "V",
+                              },
+                              {
+                                label: "Water level raw",
+                                value: reading?.water_level_raw,
+                                unit: "ADC",
+                              },
+                              {
+                                label: "Vibration raw",
+                                value: reading?.piezo_raw,
+                                unit: "ADC",
+                              },
+                            ].map((measurement) => (
+                              <div key={measurement.label}>
+                                <span>{measurement.label}</span>
+                                <strong>
+                                  {measurement.value ?? "—"}
+                                  {measurement.unit && (
+                                    <small> {measurement.unit}</small>
+                                  )}
+                                </strong>
+                              </div>
+                            ))}
+                            <div>
+                              <span>Vibration detected</span>
+                              <strong>
+                                {reading?.piezo_detected == null
+                                  ? "—"
+                                  : reading.piezo_detected
+                                    ? "Yes"
+                                    : "No"}
+                              </strong>
+                            </div>
+                          </div>
+                          <p className="node-history-note">
+                            Latest sample:{" "}
+                            {reading
+                              ? new Date(reading.sampled_at).toLocaleString(
+                                  undefined,
+                                  {
+                                    dateStyle: "medium",
+                                    timeStyle: "medium",
+                                  },
+                                )
+                              : "No reading available"}
                           </p>
-                          <p>
-                            pH: {reading?.ph_value ?? "—"} · TDS:{" "}
-                            {reading?.tds_ppm ?? "—"} ppm
-                          </p>
-                          <p>
-                            Turbidity: {reading?.turbidity_voltage ?? "—"} V ·{" "}
-                            {reading?.turbidity_ntu ?? "—"} NTU
-                          </p>
-                          <p>
-                            Raw water-level ADC:{" "}
-                            {reading?.water_level_raw ?? "—"} counts (not
-                            calibrated to meters)
-                          </p>
-                          <p>
-                            Battery: {reading?.battery_percent ?? "Unavailable"}
-                            % · sensor health:{" "}
-                            {reading?.sensor_health ?? "No sensor data"}.
-                          </p>
-                          <p>
-                            Latest sample received:{" "}
-                            {reading?.received_at ?? "No heartbeat received"}.
-                          </p>
-                        </div>
+                        </>
                       );
                     })()}
-                    <p className="prose">
-                      Ultrasonic capability:{" "}
-                      {activeNode.ultrasonic_enabled
-                        ? "Experimental sensor enabled"
-                        : "Not installed"}
-                    </p>
                     <NodeHistory
                       observations={snapshot.history.filter(
                         (r) => r.node_id === activeNode.id,
@@ -591,182 +555,67 @@ export function LiveWorkspace() {
                     temperature nodes per hour.
                   </p>
                 )}
-              </Panel>
-            )}
-            {tab === "Hydroacoustics" && (
-              <>
-                <div className="nodes-grid">
-                  {snapshot.nodes
-                    .filter((n) => n.ultrasonic_enabled)
-                    .map((n) => {
-                      const t = readings.find((r) => r.node_id === n.id),
-                        a = snapshot.acoustics.find(
-                          (a) => a.telemetry_id === t?.id,
-                        );
-                      return (
-                        <Panel
-                          key={n.id}
-                          title={n.label}
-                          subtitle={`Latest observation · ${ageLabel(t?.sampled_at ?? null, now)}`}
-                        >
-                          {a ? (
-                            <div className="prose">
-                              <p>Echo time: {a.echo_us} µs</p>
-                              <p>Amplitude: {a.amplitude} a.u.</p>
-                              <p>Valid returns: {a.valid_returns}/100</p>
-                              <Badge
-                                tone={a.quality === "usable" ? "teal" : "amber"}
-                              >
-                                {a.quality}
-                              </Badge>
-                            </div>
-                          ) : (
-                            <p className="empty">
-                              No acoustic reading in the latest sample.
-                            </p>
-                          )}
-                        </Panel>
-                      );
-                    })}
-                </div>
-                {!snapshot.nodes.some((n) => n.ultrasonic_enabled) && (
-                  <p className="empty">
-                    No live acoustic samples are available.
-                  </p>
-                )}
-                {showExpectedAcousticProfile && (
-                  <Panel
-                    title="Two-node study profile"
-                    subtitle="Expected reference values · shown while Node 1 is active"
+                <section className="forecast-explainer">
+                  <h3>How the forecast works</h3>
+                  <svg
+                    className="forecast-example-chart"
+                    viewBox="0 0 400 180"
+                    role="img"
+                    aria-labelledby="forecast-example-title forecast-example-description"
                   >
-                    <div className="nodes-grid">
-                      {expectedAcousticProfile.map((profile) => {
-                        const node = snapshot.nodes.find(
-                          (candidate) => candidate.slot === profile.slot,
-                        );
-                        return (
-                          <Panel
-                            key={profile.slot}
-                            title={`${node?.label ?? `Node ${profile.slot}`} · profile`}
-                            subtitle="Reference values, not live telemetry"
-                          >
-                            <div className="prose">
-                              <p>Echo time: {profile.echoUs} µs</p>
-                              <p>
-                                Amplitude: {profile.amplitude.toFixed(2)} a.u.
-                              </p>
-                              <p>
-                                Valid returns: {profile.validReturns}/100
-                              </p>
-                            </div>
-                          </Panel>
-                        );
-                      })}
-                    </div>
-                    <div className="prose acoustic-interpretation">
-                      <h3>Initial profile interpretation</h3>
-                      <p>
-                        The two reference points have a mean echo time of{" "}
-                        {(
-                          expectedAcousticProfile.reduce(
-                            (sum, point) => sum + point.echoUs,
-                            0,
-                          ) / expectedAcousticProfile.length
-                        ).toFixed(0)}{" "}
-                        µs, with a spread of{" "}
-                        {Math.max(
-                          ...expectedAcousticProfile.map(
-                            (point) => point.echoUs,
-                          ),
-                        ) -
-                          Math.min(
-                            ...expectedAcousticProfile.map(
-                              (point) => point.echoUs,
-                            ),
-                          )}{" "}
-                        µs. Both show{" "}
-                        {(
-                          (expectedAcousticProfile.reduce(
-                            (sum, point) => sum + point.validReturns,
-                            0,
-                          ) /
-                            expectedAcousticProfile.length) *
-                          100
-                        ).toFixed(0)}
-                        % valid returns and an amplitude of{" "}
-                        {expectedAcousticProfile.every(
-                          (point) =>
-                            point.amplitude ===
-                            expectedAcousticProfile[0].amplitude,
-                        )
-                          ? expectedAcousticProfile[0].amplitude.toFixed(2)
-                          : "varying"}{" "}
-                        a.u. The close echo times and matching amplitudes
-                        indicate a consistent reference baseline; compare
-                        against live samples before drawing conclusions about
-                        pond conditions or fish activity.
-                      </p>
-                    </div>
-                  </Panel>
-                )}
-                {!showExpectedAcousticProfile && (
-                  <p className="empty">
-                    No study profile is shown until Node 1 telemetry is fresh.
-                  </p>
-                )}
-              </>
-            )}
-            {tab === "Power" && (
-              <>
-                <Panel
-                  title="Gateway power"
-                  subtitle="Central gateway · sample simulation"
-                >
-                  <div className="power-grid">
-                    {[
-                      [
-                        "Battery",
-                        SIMULATED_GATEWAY_BATTERY_PERCENT,
-                        "%",
-                      ],
-                      ["Battery voltage", SIMULATED_GATEWAY_BATTERY_VOLTAGE, "V"],
-                      ["Solar input", panelVoltage.toFixed(2), "V"],
-                      ["Panel voltage", panelVoltage.toFixed(2), "V"],
-                    ].map(([name, value, unit]) => (
-                      <div key={String(name)}>
-                        <span>{name}</span>
-                        <strong>
-                          {value} <small>{unit}</small>
-                        </strong>
-                      </div>
-                    ))}
+                    <title id="forecast-example-title">
+                      Conceptual one-hour temperature forecast
+                    </title>
+                    <desc id="forecast-example-description">
+                      A solid line represents historical measured hourly
+                      temperatures. A dashed line represents an example
+                      one-hour forecast. This diagram contains no pond readings.
+                    </desc>
+                    <path
+                      d="M36 145H374M36 145V24"
+                      fill="none"
+                      stroke="#405164"
+                    />
+                    <path
+                      d="M48 124C95 116 118 105 156 104S220 74 260 82"
+                      fill="none"
+                      stroke="#39d3b5"
+                      strokeWidth="3"
+                    />
+                    <path
+                      d="M260 82C300 71 326 58 362 43"
+                      fill="none"
+                      stroke="#79a8ff"
+                      strokeDasharray="7 6"
+                      strokeWidth="3"
+                    />
+                    <circle cx="260" cy="82" r="4" fill="#39d3b5" />
+                    <text x="52" y="165" fill="#91a5b7" fontSize="11">
+                      measured hours
+                    </text>
+                    <text x="282" y="165" fill="#91a5b7" fontSize="11">
+                      next hour
+                    </text>
+                    <text x="42" y="18" fill="#91a5b7" fontSize="10">
+                      temperature trend
+                    </text>
+                  </svg>
+                  <div className="forecast-example-legend">
+                    <span>
+                      <i className="measured-key" /> Measured history
+                    </span>
+                    <span>
+                      <i className="forecast-key" /> Forecast segment
+                    </span>
                   </div>
-                  <p className="disclaimer">
-                    Simulated values, not measurements from the ESP32. Solar
-                    and panel voltage share one random value, refreshed every
-                    10 seconds (3.20–6.00 V). Monitoring nodes have independent
-                    batteries.
+                  <p>
+                    Concept only—not pond readings or an active forecast. The
+                    processor averages measured temperatures by completed hour
+                    and extrapolates one hour from the latest six eligible
+                    hourly means.
                   </p>
-                </Panel>
-                <Panel title="Monitoring-node batteries">
-                  <div className="coverage-grid">
-                    {snapshot.nodes.map((n) => {
-                      const r = readings.find((t) => t.node_id === n.id);
-                      const batteryPercent =
-                        freshness(r?.sampled_at ?? null, now) === "online"
-                          ? 100
-                          : 0;
-                      return (
-                        <div key={n.id}>
-                          <strong>{n.label}</strong>
-                          <span>{batteryPercent}%</span>
-                          <p>{ageLabel(r?.sampled_at ?? null, now)}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Panel>
-              </>
+                </section>
+              </Panel>
             )}
             {tab === "Alerts" && (
               <>
