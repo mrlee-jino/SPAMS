@@ -161,11 +161,12 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
       piezo_detected: true,
     });
     Object.assign(p.nodes[1], {
-      ph_value: 6.9,
-      tds_ppm: 61.25,
-      turbidity_voltage: 4.18,
-      water_level_raw: 980,
-      piezo_raw: 507,
+      temperature_c: 0,
+      ph_value: 0,
+      tds_ppm: 0,
+      turbidity_voltage: 0,
+      water_level_raw: 0,
+      piezo_raw: 0,
       piezo_detected: false,
     });
     const result = await db.query("select ingest_telemetry($1,$2) as result", [
@@ -206,16 +207,17 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
     assert.deepEqual(
       (
         await db.query(
-          "select ph_value,tds_ppm,turbidity_voltage,water_level_raw,piezo_raw,piezo_detected from node_telemetry where node_id=$1",
+          "select temperature_c,ph_value,tds_ppm,turbidity_voltage,water_level_raw,piezo_raw,piezo_detected from node_telemetry where node_id=$1",
           [p.nodes[1].node_id],
         )
       ).rows[0],
       {
-        ph_value: "6.9",
-        tds_ppm: "61.25",
-        turbidity_voltage: "4.18",
-        water_level_raw: "980",
-        piezo_raw: "507",
+        temperature_c: "0",
+        ph_value: "0",
+        tds_ppm: "0",
+        turbidity_voltage: "0",
+        water_level_raw: "0",
+        piezo_raw: "0",
         piezo_detected: false,
       },
     );

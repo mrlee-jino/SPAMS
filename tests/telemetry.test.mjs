@@ -63,6 +63,39 @@ test("validates nullable sensors, optional acoustic data and strips extra fields
   assert.equal(result.nodes[0].acoustic.quality, "usable");
   assert.equal("extra" in result.gateway, false);
 });
+test("preserves valid zero measurements and false vibration detections", () => {
+  const input = packet();
+  Object.assign(input.nodes[0], {
+    temperature_c: 0,
+    ph_value: 0,
+    tds_ppm: 0,
+    turbidity_voltage: 0,
+    water_level_raw: 0,
+    piezo_raw: 0,
+    piezo_detected: false,
+  });
+  const result = parseTelemetry(input, now);
+  assert.deepEqual(
+    {
+      temperature_c: result.nodes[0].temperature_c,
+      ph_value: result.nodes[0].ph_value,
+      tds_ppm: result.nodes[0].tds_ppm,
+      turbidity_voltage: result.nodes[0].turbidity_voltage,
+      water_level_raw: result.nodes[0].water_level_raw,
+      piezo_raw: result.nodes[0].piezo_raw,
+      piezo_detected: result.nodes[0].piezo_detected,
+    },
+    {
+      temperature_c: 0,
+      ph_value: 0,
+      tds_ppm: 0,
+      turbidity_voltage: 0,
+      water_level_raw: 0,
+      piezo_raw: 0,
+      piezo_detected: false,
+    },
+  );
+});
 test("rejects invalid ranges, duplicate nodes, timestamp replay windows and non-finite data", () => {
   for (const change of [
     (p) => (p.gateway.battery_percent = 101),
