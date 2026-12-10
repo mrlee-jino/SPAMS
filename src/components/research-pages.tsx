@@ -530,7 +530,6 @@ function AcousticPage({
         <ul className="research-feature-list">
           {plannedAcousticFeatures.map((feature) => (
             <li key={feature}>
-              <span className="planned-marker" />
               {feature}
             </li>
           ))}

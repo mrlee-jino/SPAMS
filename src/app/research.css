@@ -33,6 +33,13 @@
 .research-workspace-controls select{max-width:290px;padding:8px 10px;border:1px solid #304153;border-radius:6px;background:#111d2b;color:var(--text)}
 .research-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .research-summary-grid .panel{min-height:155px}
+.research-content .panel {
+  padding: 20px clamp(16px, 2.4vw, 24px);
+}
+.research-content .panel-header {
+  padding: 0;
+  margin-bottom: 14px;
+}
 .research-status-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #1e2b3a;color:#c8d4df;font-size:11px}
 .research-status-row+p,.research-summary-grid .panel>p{margin-top:8px;font-size:10px}
 .research-timestamp{display:block;padding:12px 0 6px;color:#dce7f1;font-size:15px;font-weight:550;line-height:1.4}
@@ -68,10 +75,20 @@
 .research-pending p,.research-pending-banner p{margin-top:5px;font-size:10px}
 .research-pending-banner{align-items:center;margin:0 0 16px;padding:15px 17px;border:1px solid #59482d;border-radius:8px;background:#221e18}
 .research-pending-banner>div{flex:1}
-.research-feature-list,.research-architecture-list,.research-class-list{display:grid;gap:11px;margin:0;padding:6px 0 6px 21px;color:#c6d3de;font-size:11px;line-height:1.6}
-.research-feature-list{list-style:none;padding-left:0}
-.research-feature-list li{display:flex;align-items:flex-start;gap:9px}
-.planned-marker{width:7px;height:7px;flex:0 0 auto;margin-top:5px;border:1px solid #8293a8;border-radius:50%}
+.research-feature-list,
+.research-architecture-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 1.4em;
+  color: #c6d3de;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.research-feature-list { list-style: disc; }
+.research-architecture-list { list-style: decimal; }
+.research-feature-list li::marker,
+.research-architecture-list li::marker { color: var(--muted); }
 .research-metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:14px}
 .research-metric-grid article{display:grid;gap:8px;padding:18px;border:1px solid var(--border);border-radius:8px;background:var(--panel)}
 .research-metric-grid span,.research-metric-grid small{color:var(--muted);font-size:10px}
@@ -98,8 +115,15 @@
 .research-zone>svg{color:var(--teal)}
 .research-zone strong{font-size:10px}
 .research-zone p{margin-top:5px;font-size:9px}
-.research-prose{max-width:920px;color:#bac8d6;font-size:11px}
-.research-prose+.research-prose{margin-top:12px}
+.research-prose {
+  max-width: 75ch;
+  color: #bac8d6;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.research-prose + .research-prose,
+.research-architecture-list + .research-prose { margin-top: 12px; }
 .research-error,.research-notice{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:13px 15px;border:1px solid #59482d;border-radius:7px;background:#221e18}
 .research-error strong{color:#e9c27f;font-size:11px}
 .research-error p,.research-notice{color:#c8b994;font-size:10px}
