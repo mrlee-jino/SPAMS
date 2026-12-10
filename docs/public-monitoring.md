@@ -2,7 +2,7 @@
 
 ## No visitor authentication
 
-The home page and `/live` now show public database records without sign-in. `/demo` is the separate fixed-data preview. `/login` redirects to the public home page; authentication cookies and session refresh are no longer used.
+The home page and `/live` show public database records without sign-in. `/demo` and `/login` redirect to the public home page.
 
 Apply the migrations in order in Supabase SQL Editor. If Phase 2's first two migrations are already applied, run:
 
@@ -10,12 +10,13 @@ Apply the migrations in order in Supabase SQL Editor. If Phase 2's first two mig
 2. `202610310004_research_jobs.sql`
 3. `202611180001_water_quality_telemetry.sql`
 4. `202612080001_vibration_telemetry.sql`
+5. `202612110001_feeding_predictions.sql`
 
-The public-monitoring migration marks existing/new ponds public by default, as requested. An owner can set `ponds.is_public=false` through SQL Editor to hide a pond and its descendant records. RLS grants anonymous SELECT only for public pond telemetry, device status, forecasts and alerts. It grants no access to memberships, credentials, command requests or audit events. Anonymous writes are denied. The server dashboard uses the publishable key under anonymous RLS, never a service-key read bypass.
+The public-monitoring migration marks existing and new ponds public by default. An owner can set `ponds.is_public=false` through SQL Editor to hide a pond and its descendant records. RLS allows anonymous reads of public pond telemetry, device status, forecasts, alerts, and published feeding predictions. The dashboard uses the publishable key under anonymous RLS. The [study classifier setup](../README.md#run-the-study-classifier) uses a server-side credential to write results.
 
 Remote pump requests are disabled at the API and the SQL function permission is revoked from authenticated users. The migration disables physical command delivery on registered gateways. Visitors can see the last reported relay state; they cannot operate it. Legacy command/audit tables remain intact for future commissioning.
 
-For a new deployment run `supabase/provision-public-workspace.sql` once. It creates a pond, gateway and six nodes, without an Auth account. Do not provision a duplicate if those records already exist. Slots 1–3 are configured for optional ultrasonic observations; leave those fields absent until suitable hardware is installed.
+For a new deployment run `supabase/provision-public-workspace.sql` once. It creates a pond, gateway and two functional nodes, without an Auth account. Do not provision a duplicate if those records already exist.
 
 Set these in Vercel and redeploy:
 
@@ -81,7 +82,7 @@ If the ESP32 receives HTTP 401, verify the token was inserted as its SHA-256 has
 
 ## Gateway simulator
 
-Set `SPAMS_BASE_URL`, `SPAMS_DEVICE_TOKEN` and `SPAMS_NODE_IDS` (six comma-separated registered node UUIDs) in your local shell or secure environment settings, then run:
+Set `SPAMS_BASE_URL`, `SPAMS_DEVICE_TOKEN` and `SPAMS_NODE_IDS` (two comma-separated registered node UUIDs) in your local shell or secure environment settings, then run:
 
 ```sh
 npm run simulate:gateway

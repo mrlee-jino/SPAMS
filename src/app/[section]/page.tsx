@@ -1,17 +1,30 @@
 import { notFound } from "next/navigation";
-import { Workspace } from "@/components/workspace";
-import { navigation } from "@/lib/simulation";
+import {
+  isResearchSection,
+  researchNavigation,
+} from "@/components/research-pages";
+import { ResearchWorkspace } from "@/components/research-workspace";
+import { publicSupabaseConfig } from "@/lib/supabase/config";
+
+export const dynamic = "force-dynamic";
+
 export function generateStaticParams() {
-  return navigation
-    .filter(([key]) => key !== "dashboard")
-    .map(([section]) => ({ section }));
+  return researchNavigation
+    .filter(({ id }) => id !== "overview")
+    .map(({ id }) => ({ section: id }));
 }
+
 export default async function Page({
   params,
 }: {
   params: Promise<{ section: string }>;
 }) {
   const { section } = await params;
-  if (!navigation.some(([key]) => key === section)) notFound();
-  return <Workspace section={section} />;
+  if (!isResearchSection(section)) notFound();
+  return (
+    <ResearchWorkspace
+      section={section}
+      configured={Boolean(publicSupabaseConfig())}
+    />
+  );
 }

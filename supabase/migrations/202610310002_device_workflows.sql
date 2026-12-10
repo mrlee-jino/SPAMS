@@ -6,7 +6,7 @@ declare g public.gateways; sample jsonb; gt jsonb:=p_packet->'gateway'; v_teleme
 begin
  select * into g from public.gateways where id=p_gateway for update;
  if not found then raise exception 'Unknown gateway'; end if;
- if jsonb_array_length(p_packet->'nodes')>6 then raise exception 'Too many nodes'; end if;
+ if jsonb_array_length(p_packet->'nodes')>2 then raise exception 'Too many nodes'; end if;
  if (gt->>'sampled_at')::timestamptz<now()-interval '24 hours' or (gt->>'sampled_at')::timestamptz>now()+interval '1 minute' then raise exception 'Invalid sample time'; end if;
  if exists(select 1 from public.gateway_telemetry where gateway_id=g.id and boot_id=(gt->>'boot_id')::uuid and sequence=(gt->>'sequence')::bigint) then return jsonb_build_object('duplicate',true); end if;
  if (select count(*) from public.gateway_telemetry where gateway_id=g.id and received_at>now()-interval '1 minute')>=60 then raise exception 'Telemetry rate limit'; end if;
@@ -46,7 +46,7 @@ begin
  for c in select * from public.pump_commands where gateway_id=g.id and status='pending' and expires_at>now() order by requested_at for update loop
   if g.last_sample_at is null or g.last_sample_at<now()-interval '90 seconds' or g.last_seen_at<now()-interval '90 seconds' or g.last_seen_at is null or (c.action='start' and (
    g.battery_percent is null or g.battery_percent<g.min_battery_percent or
-   (select count(*) from public.nodes where gateway_id=g.id)<>6 or exists(select 1 from public.nodes n left join lateral(select * from public.node_telemetry t where t.node_id=n.id order by sampled_at desc limit 1)t on true where n.gateway_id=g.id and (t.id is null or t.sampled_at<now()-interval '90 seconds' or t.water_level_m is null or t.water_level_m<g.min_water_level_m or t.sensor_health<>'healthy'))
+   (select count(*) from public.nodes where gateway_id=g.id)<>2 or exists(select 1 from public.nodes n left join lateral(select * from public.node_telemetry t where t.node_id=n.id order by sampled_at desc limit 1)t on true where n.gateway_id=g.id and (t.id is null or t.sampled_at<now()-interval '90 seconds' or t.water_level_m is null or t.water_level_m<g.min_water_level_m or t.sensor_health<>'healthy'))
   )) then update public.pump_commands set status='rejected',updated_at=now() where id=c.id;
   else
    update public.pump_commands set status='delivered',updated_at=now() where id=c.id returning * into c;

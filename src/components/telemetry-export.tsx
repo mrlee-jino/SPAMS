@@ -51,7 +51,6 @@ export function TelemetryExport({ gatewayId }: { gatewayId: string }) {
         "received_at",
         "temperature_c",
         "water_level_m",
-        "battery_percent",
         "sensor_health",
         "source",
       ] as const;

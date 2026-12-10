@@ -9,6 +9,7 @@ import type {
   PondAlert,
   StoredForecast,
   DashboardSnapshot,
+  FeedingPrediction,
 } from "@/lib/dashboard";
 export async function GET(request: Request) {
   const auth = publicClient();
@@ -51,6 +52,7 @@ export async function GET(request: Request) {
     events: [],
     alerts: [],
     forecast: null,
+    feedingPredictions: [],
     fetchedAt: new Date().toISOString(),
   };
   if (!pond) return json(base);
@@ -70,7 +72,7 @@ export async function GET(request: Request) {
       : base.gateways[0]) ?? null;
   if (gatewayId && !base.gateway)
     return json({ error: "Gateway not available in this pond." }, 403);
-  const [alerts, forecast] = await Promise.all([
+  const [alerts, forecast, feedingPredictions] = await Promise.all([
     client
       .from("alerts")
       .select("*")
@@ -87,16 +89,30 @@ export async function GET(request: Request) {
       .order("generated_at", { ascending: false })
       .limit(1)
       .returns<StoredForecast[]>(),
+    base.gateway
+      ? client
+          .from("feeding_predictions")
+          .select("event_id,event_at,classified_at,model_version,response_class,consensus_label,tree_votes")
+          .eq("gateway_id", base.gateway.id)
+          .order("event_at", { ascending: false })
+          .order("classified_at", { ascending: false })
+          .order("event_id")
+          .order("model_version")
+          .limit(100)
+          .returns<FeedingPrediction[]>()
+      : Promise.resolve({ data: [], error: null }),
   ]);
   if (alerts.error || forecast.error)
     return json({ error: "Pond records could not be loaded." }, 503);
   base.alerts = alerts.data;
   base.forecast = forecast.data[0] ?? null;
+  base.feedingPredictions = feedingPredictions.error ? null : feedingPredictions.data;
   if (!base.gateway) return json(base);
   const nodeResult = await client
     .from("nodes")
     .select("*")
     .eq("gateway_id", base.gateway.id)
+    .in("slot", [1, 2])
     .order("slot")
     .returns<DeviceNode[]>();
   if (nodeResult.error) return json({ error: "Node query failed." }, 503);

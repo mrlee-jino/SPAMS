@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./research.css";
 export const metadata: Metadata = {
-  title: "SPAMS-S · Pond intelligence",
+  title: "SPAMS · Smart Pond Aqua-Quality Monitoring System",
   description:
-    "Public aquaculture monitoring research platform with labeled simulation and hardware telemetry.",
+    "Two-node water-quality monitoring and Nile tilapia feeding-response research dashboard.",
 };
 export default function RootLayout({
   children,

@@ -102,6 +102,23 @@ export interface StoredForecast {
   training_end: string;
   valid_nodes: number;
 }
+export const responseLabels = {
+  no_detectable: "No Detectable Response",
+  weak: "Weak Response",
+  moderate: "Moderate Response",
+  strong: "Strong Response",
+} as const;
+export const responseClasses = ["no_detectable", "weak", "moderate", "strong"] as const;
+export type ResponseClass = (typeof responseClasses)[number];
+export interface FeedingPrediction {
+  event_id: string;
+  event_at: string;
+  classified_at: string;
+  model_version: string;
+  response_class: ResponseClass;
+  consensus_label: ResponseClass | null;
+  tree_votes: [number, number, number, number];
+}
 export interface DashboardSnapshot {
   ponds: Pond[];
   pond: Pond | null;
@@ -116,6 +133,7 @@ export interface DashboardSnapshot {
   events: CommandEvent[];
   alerts: PondAlert[];
   forecast: StoredForecast | null;
+  feedingPredictions: FeedingPrediction[] | null;
   fetchedAt: string;
 }
 export function freshness(

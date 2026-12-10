@@ -4,7 +4,7 @@
 
 ## What is implemented
 
-The public `/` dashboard and its pages remain an explicitly labeled simulation. `/login` authenticates provisioned administrators with Supabase email/password. `/live` is a separate, server-verified workspace showing authorized PostgreSQL records, with Overview, Nodes/details, Analytics, Predictions, Hydroacoustics, Pump control, Power, Alerts and Settings tabs. There is no automatic fallback from database failures or empty data to simulation.
+The public `/` dashboard and its pages remain an explicitly labeled simulation. `/login` authenticates provisioned administrators with Supabase email/password. `/live` is a separate, server-verified workspace showing authorized PostgreSQL records, with Overview, Nodes/details, Analytics, Predictions, Alerts and Settings tabs. There is no automatic fallback from database failures or empty data to simulation.
 
 Server rendering and APIs validate sessions using `auth.getUser()`. The Next.js proxy refreshes cookies; browser sessions do not establish authorization without a verified user and database RLS. Public registration and self-assigned administrator roles are not implemented. Next.js Server Actions supply same-origin protection for sign-in/sign-out, and custom pump endpoints require an exact same-origin request.
 
@@ -15,7 +15,7 @@ Server rendering and APIs validate sessions using `auth.getUser()`. The Next.js 
    - `supabase/migrations/202610310002_device_workflows.sql`
    Alternatively, use a linked Supabase CLI project and `supabase db push`. A service/secret API key cannot execute SQL migrations; database or management access is separate.
 2. In Supabase Authentication → Users → Add user → Create new user, create your administrator with an email/password. Set the password securely and confirm the email if required. Invitation/recovery callback screens are not implemented yet. Disable public signups in the Supabase Auth configuration if this project is administrator-only.
-3. Copy that Auth user's UUID. Open `supabase/provision-workspace.sql`, replace the clearly marked placeholder UUID, and run it **once**. This creates one pond, its membership, one gateway and six nodes (slots 1–3 ultrasonic-enabled). It creates no telemetry and leaves `control_enabled=false`.
+3. Copy that Auth user's UUID. Open `supabase/provision-workspace.sql`, replace the clearly marked placeholder UUID, and run it **once**. This creates one pond, its membership, one gateway and two functional nodes. It creates no telemetry and leaves `control_enabled=false`.
 4. Add the environment variables below in Vercel, then redeploy. Values entered in the Codex cloud environment do **not** automatically transfer to Vercel. Add the same variables to local `.env.local` for development; never commit that file.
 5. Set Supabase Auth Site URL to the deployed website URL, and configure permitted redirect URLs for any future invitation/recovery flows. The implemented sign-in uses email/password and does not need an OAuth callback.
 6. Open `/login`, sign in, and verify `/live` shows your registered nodes with empty/offline states. An authenticated user with no membership sees no pond records. Test with a second user before onboarding any physical gateway.
@@ -47,7 +47,7 @@ Generate a random device token with at least 32 bytes of entropy outside the das
 
 Device routes use `Authorization: Bearer <device token>`:
 
-- `POST /api/device/telemetry`: validates JSON ≤32 KiB, up to six unique assigned nodes, numerical ranges, sensor-health values, boot UUIDs, safe integer sequences and timestamps (last 24 hours through 60 seconds ahead). Ingestion is transactional, gateway-scoped and deduplicated on gateway/node + boot + sequence. Per-gateway writes are capped at 60 new packets/minute. Backfill does not overwrite newer gateway snapshots. Only configured ultrasonic nodes may submit acoustic data.
+- `POST /api/device/telemetry`: validates JSON ≤32 KiB, up to two unique assigned nodes, numerical ranges, sensor-health values, boot UUIDs, safe integer sequences and timestamps (last 24 hours through 60 seconds ahead). Ingestion is transactional, gateway-scoped and deduplicated on gateway/node + boot + sequence. Per-gateway writes are capped at 60 new packets/minute. Backfill does not overwrite newer gateway snapshots.
 - `POST /api/device/commands`: atomically claims unexpired requests, rechecks safety and records delivery. It returns newly delivered commands once. Firmware must persist command IDs to prevent repeat execution, enforce expiry/interlocks locally, and acknowledge results. A lost response is uncertain delivery; a new command must not be invented to compensate.
 - `POST /api/device/commands/:id`: accepts `{ "status": "acknowledged" | "completed" | "rejected" }`, validates gateway ownership and allowed transitions, and appends audit events. Completed acknowledgments after expiry are rejected for manual reconciliation. Repeating the same terminal acknowledgment is idempotent.
 
@@ -57,9 +57,7 @@ Payload shape (placeholders, not valid provisioned device identifiers):
 {
   "gateway": {
     "boot_id": "<UUID per boot>", "sequence": 1,
-    "sampled_at": "<ISO UTC timestamp>", "battery_percent": 84,
-    "voltage": 12.8, "charging": true, "solar_watts": null,
-    "solar_voltage": null, "pump_state": "off"
+    "sampled_at": "<ISO UTC timestamp>", "pump_state": "off"
   },
   "nodes": [{
     "node_id": "<registered node UUID>", "boot_id": "<UUID per node boot>",
@@ -73,7 +71,7 @@ Payload shape (placeholders, not valid provisioned device identifiers):
 }
 ```
 
-Temperature, water level and node battery may be null when unavailable. Omit `acoustic` if absent; solar fields must explicitly be null when unavailable. Acoustic data represents experimental raw observations, not a disease diagnosis.
+Temperature and water level may be null when unavailable. Battery, solar and acoustic fields are not integrated in the current public monitoring setup.
 
 Water-quality values are optional and nullable. Apply the new `202611180001_water_quality_telemetry.sql` migration to store them. `water_level_raw` is an ADC count, not meters; send `water_level_m` only after sensor-specific calibration. A missing or failed sensor should be sent as `null` and reflected in `sensor_health`, not represented as a plausible zero. The website displays the latest pH, TDS, turbidity, and raw ADC values on the live node detail view.
 
@@ -85,7 +83,7 @@ Physical control is disabled by default. A project owner must independently vali
 
 - Fresh gateway heartbeat and battery measurement (90 seconds).
 - Battery at least the gateway's configured threshold (default 25%).
-- All six registered nodes have fresh, healthy water-level measurements at or above the configured minimum (default 0.5 m).
+- Both registered nodes have fresh, healthy water-level measurements at or above the configured minimum (default 0.5 m).
 - No unresolved pending/delivered/acknowledged command and no request in the preceding five seconds.
 
 The same checks run at delivery. Commands expire in 60 seconds. Stop bypasses the start-only battery/level checks, but still needs a reachable, enabled gateway and no unresolved delivery. The UI retains the request key for uncertain transport failures. Expired pending commands are marked expired when commands are next requested/claimed; delivered/acknowledged timeouts remain explicitly uncertain and block replacement commands until physically reconciled by a trusted operator. A physical emergency stop/manual override is necessary; this web UI is not one.

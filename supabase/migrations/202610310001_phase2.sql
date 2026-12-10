@@ -22,7 +22,7 @@ create table public.gateways (
 create index gateways_pond on public.gateways(pond_id);
 create table public.nodes (
  id uuid primary key default gen_random_uuid(), gateway_id uuid not null references public.gateways on delete cascade,
- label text not null check(length(label) between 1 and 100), position text not null default '', slot smallint not null check(slot between 1 and 6),
+ label text not null check(length(label) between 1 and 100), position text not null default '', slot smallint not null check(slot between 1 and 2),
  ultrasonic_enabled boolean not null default false, unique(gateway_id,slot), unique(id,gateway_id)
 );
 create table public.node_telemetry (
@@ -129,8 +129,8 @@ begin
  if g.last_seen_at is null or g.last_seen_at<now()-interval '90 seconds' then raise exception 'Gateway heartbeat is stale'; end if;
  if p_action='start' then
   if g.last_sample_at is null or g.last_sample_at<now()-interval '90 seconds' or g.battery_percent is null or g.battery_percent<g.min_battery_percent then raise exception 'Battery interlock'; end if;
-  -- All six stationary nodes must have a fresh, healthy level observation before starting.
-  if (select count(*) from public.nodes where gateway_id=g.id)<>6 or exists(
+  -- Both functional nodes must have a fresh, healthy level observation before starting.
+  if (select count(*) from public.nodes where gateway_id=g.id)<>2 or exists(
    select 1 from public.nodes n left join lateral(select * from public.node_telemetry t where t.node_id=n.id order by sampled_at desc limit 1)t on true
    where n.gateway_id=g.id and (t.id is null or t.sampled_at<now()-interval '90 seconds' or t.sensor_health<>'healthy' or t.water_level_m is null or t.water_level_m<g.min_water_level_m)
   ) then raise exception 'Water-level interlock'; end if;

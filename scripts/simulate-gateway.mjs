@@ -3,9 +3,9 @@ import { randomUUID } from "node:crypto";
 const origin = process.env.SPAMS_BASE_URL,
   token = process.env.SPAMS_DEVICE_TOKEN,
   ids = (process.env.SPAMS_NODE_IDS ?? "").split(",").filter(Boolean);
-if (!origin || !token || ids.length !== 6)
+if (!origin || !token || ids.length !== 2)
   throw new Error(
-    "Set SPAMS_BASE_URL, SPAMS_DEVICE_TOKEN and six comma-separated SPAMS_NODE_IDS for a SIMULATION gateway.",
+    "Set SPAMS_BASE_URL, SPAMS_DEVICE_TOKEN and two comma-separated SPAMS_NODE_IDS for a SIMULATION gateway.",
   );
 const count = Number(process.env.SPAMS_SIM_PACKETS ?? 1),
   interval = Number(process.env.SPAMS_SIM_INTERVAL_MS ?? 30000);
@@ -26,12 +26,7 @@ for (let i = 0; i < count; i++) {
       boot_id: boot,
       sequence: i,
       sampled_at,
-      battery_percent: 84,
-      voltage: 12.8,
-      charging: true,
-      solar_watts: 18.4,
-      solar_voltage: 17.6,
-      pump_state: "unknown",
+      pump_state: "off",
     },
     nodes: ids.map((node_id, n) => ({
       node_id,
@@ -40,7 +35,6 @@ for (let i = 0; i < count; i++) {
       sampled_at,
       temperature_c: Number((28.4 + Math.sin(i / 12 + n) * 0.3).toFixed(2)),
       water_level_m: Number((1.22 + Math.sin(i / 8 + n) * 0.02).toFixed(3)),
-      battery_percent: 80 - n * 3,
       sensor_health: "healthy",
       ...(n < 3
         ? {

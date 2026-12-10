@@ -17,7 +17,7 @@ declare
 begin
  select * into g from public.gateways where id=p_gateway for update;
  if not found then raise exception 'Unknown gateway'; end if;
- if jsonb_array_length(p_packet->'nodes')>6 then raise exception 'Too many nodes'; end if;
+ if jsonb_array_length(p_packet->'nodes')>2 then raise exception 'Too many nodes'; end if;
  if (gt->>'sampled_at')::timestamptz<now()-interval '24 hours' or (gt->>'sampled_at')::timestamptz>now()+interval '1 minute' then raise exception 'Invalid sample time'; end if;
  if exists(select 1 from public.gateway_telemetry where gateway_id=g.id and boot_id=(gt->>'boot_id')::uuid and sequence=(gt->>'sequence')::bigint) then return jsonb_build_object('duplicate',true); end if;
  if (select count(*) from public.gateway_telemetry where gateway_id=g.id and received_at>now()-interval '1 minute')>=60 then raise exception 'Telemetry rate limit'; end if;

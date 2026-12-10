@@ -27,7 +27,7 @@ test("gateway simulator sends labeled, bounded packets without printing credenti
         SPAMS_BASE_URL: `http://127.0.0.1:${server.address().port}`,
         SPAMS_DEVICE_TOKEN: token,
         SPAMS_NODE_IDS: Array.from(
-          { length: 6 },
+          { length: 2 },
           (_, i) =>
             `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
         ).join(","),
@@ -45,8 +45,8 @@ test("gateway simulator sends labeled, bounded packets without printing credenti
     assert.equal(code, 0, stderr);
     assert.equal(packets.length, 1);
     assert.equal(packets[0].headers["x-spams-simulator"], "true");
-    assert.equal(packets[0].body.nodes.length, 6);
-    assert.equal(packets[0].body.gateway.pump_state, "unknown");
+    assert.equal(packets[0].body.nodes.length, 2);
+    assert.equal(packets[0].body.gateway.pump_state, "off");
     assert.equal(stdout.includes(token), false);
     assert.match(stdout, /SIMULATION packet 1\/1 accepted/);
   } finally {

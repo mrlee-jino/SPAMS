@@ -30,6 +30,7 @@ async function setup(publicAccess = false) {
     for (const file of [
       "202610310003_public_monitoring.sql",
       "202610310004_research_jobs.sql",
+      "202612110001_feeding_predictions.sql",
     ])
       await db.exec(
         await readFile(
@@ -42,6 +43,30 @@ async function setup(publicAccess = false) {
   );
   return db;
 }
+test("feeding predictions are writable by the classifier and readable only for public ponds", async () => {
+  const db = await setup(true);
+  try {
+    await db.exec(`update ponds set is_public=false where id='${pondB}'; set role service_role`);
+    const insert = (id, votes) => db.query(
+      `insert into feeding_predictions
+        (gateway_id,event_id,event_at,model_version,response_class,tree_votes)
+        values ($1,'event-1',now(),'study-v1','moderate',$2)
+        on conflict (gateway_id,event_id,model_version)
+        do update set tree_votes=excluded.tree_votes`,
+      [id, votes],
+    );
+    await insert(gateway, [5, 25, 150, 20]);
+    await insert(otherGateway, [5, 25, 150, 20]);
+    await insert(gateway, [5, 25, 155, 15]);
+    await assert.rejects(insert(gateway, [0, 0, 1, 0]), /check constraint/);
+    await db.exec("set role anon");
+    const { rows } = await db.query("select gateway_id, tree_votes from feeding_predictions");
+    assert.deepEqual(rows, [{ gateway_id: gateway, tree_votes: [5, 25, 155, 15] }]);
+    await assert.rejects(insert(gateway, [5, 25, 155, 15]), /permission denied/);
+  } finally {
+    await db.close();
+  }
+});
 async function asUser(db, id, fn) {
   await db.exec(`set role authenticated;set request.jwt.claim.sub='${id}';`);
   try {
@@ -82,15 +107,15 @@ async function packet(db, sequence = 1, options = {}) {
     })),
   };
 }
-async function sixNodes(db) {
+async function twoNodes(db) {
   await db.exec(
-    `insert into nodes(gateway_id,label,slot,ultrasonic_enabled) select '${gateway}','Node '||n,n,n<=3 from generate_series(1,6)n;`,
+    `insert into nodes(gateway_id,label,slot,ultrasonic_enabled) select '${gateway}','Node '||n,n,false from generate_series(1,2)n;`,
   );
 }
 test("RLS isolates ponds, descendant nodes and telemetry; membership and credentials cannot be self-granted", async () => {
   const db = await setup();
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     const p = await packet(db);
     await db.query("select ingest_telemetry($1,$2)", [
       gateway,
@@ -100,10 +125,10 @@ test("RLS isolates ponds, descendant nodes and telemetry; membership and credent
       assert.deepEqual((await db.query("select name from ponds")).rows, [
         { name: "A" },
       ]);
-      assert.equal((await db.query("select * from nodes")).rows.length, 6);
+      assert.equal((await db.query("select * from nodes")).rows.length, 2);
       assert.equal(
         (await db.query("select * from node_telemetry")).rows.length,
-        6,
+        2,
       );
       await assert.rejects(
         db.exec(`insert into pond_admins values('${pondB}','${A}')`),
@@ -149,7 +174,7 @@ test("RLS isolates ponds, descendant nodes and telemetry; membership and credent
 test("ingestion is transactional, deduplicated, gateway-scoped and capability checked", async () => {
   const db = await setup();
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     const p = await packet(db);
     Object.assign(p.nodes[0], {
       ph_value: 7.2,
@@ -185,7 +210,7 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
     );
     assert.equal(
       (await db.query("select * from node_telemetry")).rows.length,
-      6,
+      2,
     );
     assert.deepEqual(
       (
@@ -235,7 +260,7 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
       1,
     );
     const acoustic = await packet(db, 3);
-    acoustic.nodes[5].acoustic = {
+    acoustic.nodes[1].acoustic = {
       echo_us: 1500,
       amplitude: 0.5,
       valid_returns: 80,
@@ -252,10 +277,10 @@ test("ingestion is transactional, deduplicated, gateway-scoped and capability ch
     await db.close();
   }
 });
-test("commands enforce disabled control, six-node freshness and battery interlocks; requests are idempotent and audited", async () => {
+test("commands enforce disabled control, two-node freshness and battery interlocks; requests are idempotent and audited", async () => {
   const db = await setup();
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     const send = async (action, key) =>
       asUser(db, A, () =>
         db.query(
@@ -345,7 +370,7 @@ test("commands enforce disabled control, six-node freshness and battery interloc
 test("delivery rechecks water safety, expires pending commands and prevents cross-gateway acknowledgments", async () => {
   const db = await setup();
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     await db.query("select ingest_telemetry($1,$2)", [
       gateway,
       JSON.stringify(await packet(db)),
@@ -398,7 +423,7 @@ test("delivery rechecks water safety, expires pending commands and prevents cros
 test("public monitoring exposes public measurements only; identities, credentials, writes and controls stay denied", async () => {
   const db = await setup(true);
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     await db.query("select ingest_telemetry($1,$2)", [
       gateway,
       JSON.stringify(await packet(db)),
@@ -411,7 +436,7 @@ test("public monitoring exposes public measurements only; identities, credential
     ]);
     assert.equal(
       (await db.query("select * from node_telemetry")).rows.length,
-      6,
+      2,
     );
     for (const table of [
       "pond_admins",
@@ -462,7 +487,7 @@ test("public monitoring exposes public measurements only; identities, credential
 test("simulation source is imposed by the registry and uninstrumented power can be null", async () => {
   const db = await setup(true);
   try {
-    await sixNodes(db);
+    await twoNodes(db);
     await db.exec(
       `update gateways set data_source='simulation' where id='${gateway}'`,
     );

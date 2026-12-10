@@ -8,12 +8,12 @@ Visitor authentication has been removed. Public SELECT policies, private device 
 
 Next.js App Router renders route entry points and validates node IDs. Client components own navigation overlays, chart range selection, CSV download and local command simulation. Shared panels consume typed fixtures in `src/lib/simulation.ts`. Tailwind v4 is initialized through PostCSS; shared theme and responsive component styles live in `src/app/globals.css`. No remote fonts or image services are required.
 
-All data is deterministic and labeled simulation. The UI uses one research pond, six stationary ESP32 nodes and a central gateway. Nodes measure water temperature and level. Only nodes 01–03 have optional underwater ultrasonic measurements. The gateway has solar charging, battery monitoring and pump relay control; the six nodes use separate batteries.
+All data is deterministic and labeled simulation. The UI uses one research pond, two functional ESP32 nodes and a central gateway. Nodes measure water temperature and level. Battery voltage, solar, ultrasonic, and pump features are not presented as integrated hardware capabilities.
 
 Conceptual data path:
 
 ```text
-6 ESP32 nodes --ESP-NOW--> ESP32 gateway --Wi-Fi/HTTPS--> server-only ingestion
+2 ESP32 nodes --ESP-NOW--> ESP32 gateway --Wi-Fi/HTTPS--> server-only ingestion
                                                                |
                                                   Supabase PostgreSQL
                                                                |
@@ -53,7 +53,6 @@ Do not treat sending or accepting a command as device execution. Retain rejected
 - User pump requests require administrator authorization, CSRF protection appropriate to session transport, a short expiry, idempotency and durable audit. Check gateway freshness, water level and battery conditions. Gateway firmware must independently enforce interlocks and safe relay defaults.
 - Authenticate and scope device acknowledgments. Distinguish received, executing, completed and rejected results. A timeout is unknown execution, not automatic success; retry policy must not duplicate physical actions.
 - Subscribe only to authorized telemetry/status/alert channels through Supabase Realtime. Handle disconnect, reconnect, duplicate/out-of-order events, backfill and missing samples. Remove subscriptions on unmount.
-- Evaluate hydroacoustics as experimental raw observations and quality metrics. Disease detection and validated fish-activity inference are outside current claims.
 
 ## Forecast research contract
 

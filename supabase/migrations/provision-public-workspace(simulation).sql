@@ -45,12 +45,10 @@ BEGIN
             'North inlet',
             'Northeast bank',
             'East center',
-            'South outlet',
-            'Southwest bank',
-            'West center'
+            'South outlet'
         ])[n],
-        n <= 3
-    FROM generate_series(1, 6) n;
+        false
+    FROM generate_series(1, 2) n;
 
 END $$;
 

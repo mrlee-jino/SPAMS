@@ -55,8 +55,10 @@ function timestampLabel(value: string) {
 
 export function NodeHistory({
   observations,
+  waterQualityOnly = false,
 }: {
   observations: Observation[];
+  waterQualityOnly?: boolean;
 }) {
   const ordered = [...observations].sort(
     (a, b) => Date.parse(b.sampled_at) - Date.parse(a.sampled_at),
@@ -72,11 +74,11 @@ export function NodeHistory({
     }));
   const visibleRows = ordered.slice(0, 20);
   const availableSensors = sensors.filter((sensor) =>
-    observations.some(
+    (!waterQualityOnly || (sensor.key !== "water_level_raw" && sensor.key !== "piezo_raw")) && observations.some(
       (observation) => numericValue(observation[sensor.key]) !== null,
     ),
   );
-  const hasVibrationDetection = observations.some(
+  const hasVibrationDetection = !waterQualityOnly && observations.some(
     (observation) =>
       observation.piezo_detected !== null &&
       observation.piezo_detected !== undefined,

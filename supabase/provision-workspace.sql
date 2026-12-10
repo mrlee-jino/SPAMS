@@ -1,6 +1,6 @@
 -- Run AFTER both migrations and AFTER creating an administrator in Supabase Auth.
 -- Replace the placeholder UUID with that existing Auth user's ID.
--- This script creates one pond, one gateway, six stationary nodes and membership.
+-- This script creates one pond, one gateway, two functional nodes and membership.
 -- It never creates fake telemetry, device credentials, or enables pump control.
 begin;
 do $$
@@ -16,9 +16,11 @@ begin
  insert into public.pond_admins(pond_id,user_id) values(pond,admin_user);
  insert into public.gateways(id,pond_id,name) values(gateway,pond,'Central gateway 01');
  insert into public.nodes(gateway_id,slot,label,position,ultrasonic_enabled)
- select gateway,n,'Node '||lpad(n::text,2,'0'),
-  (array['North inlet','Northeast bank','East center','South outlet','Southwest bank','West center'])[n],n<=3
- from generate_series(1,6)n;
+ select gateway,n,
+  case n when 1 then 'Node 1' else 'Node 2' end,
+  case n when 1 then 'Feeding Zone' else 'Reference Zone' end,
+  false
+ from generate_series(1,2)n;
 end $$;
 commit;
 -- To grant an additional existing user access, a project owner can insert a

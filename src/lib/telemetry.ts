@@ -116,8 +116,8 @@
   ): TelemetryPacket {
     const packet = record(input),
       g = record(packet.gateway);
-    if (!Array.isArray(packet.nodes) || packet.nodes.length > 6)
-      throw new Error("At most six nodes are supported");
+    if (!Array.isArray(packet.nodes) || packet.nodes.length > 2)
+      throw new Error("At most two nodes are supported");
     const gateway = {
       ...identity(g, now),
       battery_percent: numeric(g.battery_percent, 0, 100, true),
