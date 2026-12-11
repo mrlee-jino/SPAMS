@@ -17,6 +17,7 @@ import {
 } from "@/lib/dashboard";
 import { Badge, Panel } from "./ui";
 import { NodeHistory } from "./node-history";
+import { PublicAcousticExamples } from "./public-acoustic-examples";
 
 export const researchNavigation = [
   { id: "overview", label: "Overview", href: "/", icon: LayoutDashboard },
@@ -343,6 +344,8 @@ function OverviewPage({
         <NodeReadingTable nodes={nodes} snapshot={snapshot} />
       </Panel>
 
+      <PublicAcousticExamples records={snapshot?.acousticExamples} view="overview" />
+
       <div className="research-two-column">
         <Panel title="Latest feeding response" subtitle="Random Forest · Event-level sensor fusion">
           <LatestPrediction snapshot={snapshot} />
@@ -460,14 +463,6 @@ function WaterQualityPage({
   );
 }
 
-const plannedAcousticFeatures = [
-  "Raw waveform acquisition and visualization",
-  "RMS energy and zero-crossing rate",
-  "Spectral centroid, bandwidth, roll-off, and dominant frequency",
-  "Spectral entropy and MFCCs",
-  "Event count and signal-to-noise ratio",
-];
-
 function AcousticPage({
   nodes,
   snapshot,
@@ -477,18 +472,8 @@ function AcousticPage({
 }) {
   return (
     <>
-      <div className="research-pending-banner">
-        <AudioLines aria-hidden="true" />
-        <div>
-          <strong>Acoustic feature extraction is not implemented</strong>
-          <p>
-            The database can store scalar piezo ADC samples and a detection
-            flag. These are not raw waveforms or extracted acoustic features.
-          </p>
-        </div>
-        <Badge tone="amber">IN DEVELOPMENT</Badge>
-      </div>
-      <Panel title="Piezoelectric sensor telemetry" subtitle="Only actual scalar values already present in node telemetry are shown">
+      <PublicAcousticExamples records={snapshot?.acousticExamples} view="acoustic" />
+      <Panel title="Piezoelectric sensor telemetry" subtitle="Latest scalar ADC readings from the selected gateway">
         <div className="research-table-wrap">
           <table className="research-table">
             <thead>
@@ -505,7 +490,7 @@ function AcousticPage({
                 return (
                   <tr key={node.id}>
                     <th scope="row">{roleFor(node)}</th>
-                    <td>{formatValue(reading?.piezo_raw, 0)} ADC</td>
+                    <td>{reading?.piezo_raw == null ? "Unavailable" : `${formatValue(reading.piezo_raw, 0)} ADC`}</td>
                     <td>
                       {reading?.piezo_detected == null
                         ? "Unavailable"
@@ -525,15 +510,6 @@ function AcousticPage({
             </tbody>
           </table>
         </div>
-      </Panel>
-      <Panel title="Planned signal processing" subtitle="No measurements are generated for these features">
-        <ul className="research-feature-list">
-          {plannedAcousticFeatures.map((feature) => (
-            <li key={feature}>
-              {feature}
-            </li>
-          ))}
-        </ul>
       </Panel>
     </>
   );
@@ -627,6 +603,7 @@ function ClassificationPage({ snapshot }: { snapshot: DashboardSnapshot | null }
         </Panel>
       </div>
       <PredictionHistory snapshot={snapshot} />
+      <PublicAcousticExamples records={snapshot?.acousticExamples} view="scores" />
     </>
   );
 }
@@ -842,7 +819,12 @@ export function ResearchPage({
     case "acoustic":
       return <AcousticPage nodes={nodes} snapshot={snapshot} />;
     case "feeding-events":
-      return <PredictionHistory snapshot={snapshot} />;
+      return (
+        <>
+          <PublicAcousticExamples records={snapshot?.acousticExamples} view="history" />
+          <PredictionHistory snapshot={snapshot} />
+        </>
+      );
     case "classification":
       return <ClassificationPage snapshot={snapshot} />;
     case "model-performance":

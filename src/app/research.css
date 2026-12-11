@@ -65,6 +65,11 @@
 .research-table td{color:#c6d3de}
 .research-table td small{display:block;margin-top:4px;color:#8293a8;font-size:8px;line-height:1.5}
 .research-table td small .badge{font-size:8px}
+.public-acoustic-examples .research-table td { vertical-align: middle; }
+.public-acoustic-values { display: grid; min-width: 185px; margin: 0; gap: 6px; }
+.public-acoustic-values > div { display: flex; justify-content: space-between; gap: 10px; }
+.public-acoustic-values dt { color: var(--muted); }
+.public-acoustic-values dd { margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .research-source{display:flex!important}
 .research-intro{max-width:850px;margin:-7px 0 16px;font-size:11px}
 .research-empty{padding:14px 0;color:#a9b8c8;font-size:11px}

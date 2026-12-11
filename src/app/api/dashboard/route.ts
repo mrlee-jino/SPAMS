@@ -10,6 +10,7 @@ import type {
   StoredForecast,
   DashboardSnapshot,
   FeedingPrediction,
+  PublicAcousticExample,
 } from "@/lib/dashboard";
 export async function GET(request: Request) {
   const auth = publicClient();
@@ -20,13 +21,13 @@ export async function GET(request: Request) {
   const gatewayId = query.get("gateway");
   if ((pondId && !isUuid(pondId)) || (gatewayId && !isUuid(gatewayId)))
     return json({ error: "Invalid workspace identifier." }, 400);
-  const pondsResult = await client
-    .from("ponds")
-    .select("id,name")
-    .eq("is_public", true)
-    .order("created_at")
-    .limit(100)
-    .returns<Pond[]>();
+  const [pondsResult, acousticExamples] = await Promise.all([
+    client.from("ponds").select("id,name").eq("is_public", true)
+      .order("created_at").limit(100).returns<Pond[]>(),
+    client.from("public_acoustic_examples").select(
+      "event_id,started_at,source,predicted_response,model_version,class_scores,feeding_rms,reference_rms,feeding_dominant_hz,reference_dominant_hz,feeding_events_per_min,reference_events_per_min",
+    ).order("started_at", { ascending: false }).order("event_id").limit(10).returns<PublicAcousticExample[]>(),
+  ]);
   if (pondsResult.error)
     return json(
       {
@@ -53,6 +54,7 @@ export async function GET(request: Request) {
     alerts: [],
     forecast: null,
     feedingPredictions: [],
+    acousticExamples: acousticExamples.error ? null : acousticExamples.data,
     fetchedAt: new Date().toISOString(),
   };
   if (!pond) return json(base);

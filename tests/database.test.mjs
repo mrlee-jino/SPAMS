@@ -226,6 +226,35 @@ test("existing bytea waveform schema is preserved and workers claim/write idempo
       }
       await db.exec("reset role");
     });
+    await t.test("public acoustic examples expose scalars only for the selected completed cohort", async () => {
+      const publication = await readFile(new URL("../supabase/migrations/202612110004_public_acoustic_examples.sql", import.meta.url), "utf8");
+      await db.exec(publication);
+      await db.exec(publication);
+      await db.exec("set role anon");
+      assert.deepEqual((await db.query("select * from public_acoustic_examples")).rows, []);
+      await db.exec("reset role");
+      await db.query("update acquisition_events set event_id='adc-demo-v1-0003' where id=$1", [eventId]);
+      await db.query(`update acoustic_processing_results set event_id='adc-v1-0003',
+        model_version='20261211T032522Z-5713cd17', node_features=$2 where acquisition_event_id=$1`, [
+        eventId, JSON.stringify({ feeding: { rms: 0.035, dominant_hz: 1025 }, reference: { rms: 0.012 } }),
+      ]);
+      await db.exec("set role anon");
+      assert.deepEqual((await db.query(`select event_id,source,feeding_rms,reference_rms,feeding_dominant_hz,
+        reference_dominant_hz,predicted_response from public_acoustic_examples`)).rows, [{
+        event_id: "adc-demo-v1-0003", source: "generated_demo", feeding_rms: 0.035,
+        reference_rms: 0.012, feeding_dominant_hz: 1025, reference_dominant_hz: null,
+        predicted_response: "Moderate Response",
+      }]);
+      await assert.rejects(db.query("select * from adc_waveform_windows"), /permission denied/);
+      await assert.rejects(db.query("select * from acoustic_processing_results"), /permission denied/);
+      await assert.rejects(db.query("select * from acoustic_window_visualizations"), /permission denied/);
+      await assert.rejects(db.query("update public_acoustic_examples set feeding_rms=2"), /permission denied|cannot update/);
+      await db.exec("reset role");
+      await db.query("update acquisition_events set processing_status='failed' where id=$1", [eventId]);
+      await db.exec("set role anon");
+      assert.deepEqual((await db.query("select * from public_acoustic_examples")).rows, []);
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }

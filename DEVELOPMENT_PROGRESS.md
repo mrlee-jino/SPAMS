@@ -266,3 +266,9 @@ git push origin main
 ```
 
 Use the existing Vercel project serving `spams-tawny.vercel.app`. If it deploys from `main`, verify the deployment for the new commit. For manual deployment, authenticate with `vercel login`, run `vercel link` and select the existing project, then run `vercel --prod` from that checkout. The Production environment needs `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SPAMS_DEMO_TOKEN`. Open `/development/acoustic`, load results, and check the ten-event history plus a node, phase and window selection in Acoustic Signal Analysis.
+
+## Public acoustic monitoring showcase
+
+- Migration `202612110004_public_acoustic_examples.sql` provides a read-only anonymous view of the ten selected generated acquisitions. Results require a completed upload, completed processing and the frozen model version. The view publishes paired scalar acoustic features and class scores, with no waveform bytes or worker metadata.
+- Acoustic Monitoring replaces the outdated development banner with scalar features computed from the stored generated input. The Overview, Feeding Events and Feeding Classification pages show the corresponding simulation panels. Gateway and field readings remain in their existing panels.
+- The approved migration was applied. Anonymous Supabase requests returned exactly ten generated summaries and were denied direct reads of acquisitions, ADC windows, waveform visualizations and processing results. The projection joins by acquisition UUID because display identifiers differ between the existing acquisition and result tables. TypeScript, source lint and 34 sequential Node tests passed.

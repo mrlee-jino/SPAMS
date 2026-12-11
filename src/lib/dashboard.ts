@@ -266,6 +266,21 @@ export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
   }
   return events as AcousticDemoEvent[];
 }
+export interface PublicAcousticExample {
+  event_id: string;
+  started_at: string;
+  source: "generated_demo";
+  predicted_response: AcousticDemoResult["predicted_response"];
+  model_version: string;
+  class_scores: AcousticDemoResult["class_scores"];
+  feeding_rms: number | null;
+  reference_rms: number | null;
+  feeding_dominant_hz: number | null;
+  reference_dominant_hz: number | null;
+  feeding_events_per_min: number | null;
+  reference_events_per_min: number | null;
+}
+
 export interface DashboardSnapshot {
   ponds: Pond[];
   pond: Pond | null;
@@ -281,6 +296,7 @@ export interface DashboardSnapshot {
   alerts: PondAlert[];
   forecast: StoredForecast | null;
   feedingPredictions: FeedingPrediction[] | null;
+  acousticExamples: PublicAcousticExample[] | null;
   fetchedAt: string;
 }
 export function freshness(
