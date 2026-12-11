@@ -120,15 +120,24 @@ export interface FeedingPrediction {
   tree_votes: [number, number, number, number];
 }
 export interface AcousticDemoResult {
-  predicted_response: string;
-  class_scores: Record<string, number>;
+  predicted_response:
+    | "No Detectable Response"
+    | "Weak Response"
+    | "Moderate Response"
+    | "Strong Response";
+  class_scores: Record<
+    "No Detectable Response" | "Weak Response" | "Moderate Response" | "Strong Response",
+    number
+  >;
   model_version: string;
   processing_timestamp: string;
   signal_quality_status: string;
   node_features: {
-    feeding: Record<string, number>;
-    reference: Record<string, number>;
+    feeding: Record<string, number | null>;
+    reference: Record<string, number | null>;
   };
+  features: Record<string, number | null>;
+  signal_quality: Record<string, Record<string, number | string | null>>;
   model_provenance: string;
   deployment_status: string;
   score_kind: string;
@@ -138,25 +147,54 @@ export interface AcousticDemoEvent {
   id: string;
   event_id: string;
   started_at: string;
-  processing_status: string;
-  upload_status: string;
+  processing_status: "pending" | "processing" | "completed" | "incomplete" | "failed";
+  upload_status: "uploading" | "complete" | "failed";
   upload_error: string | null;
   processing_error: string | null;
   data_provenance: string;
   acoustic_processing_results: AcousticDemoResult[] | null;
 }
+
+export function completedAcousticDemoResult(
+  event: AcousticDemoEvent,
+): AcousticDemoResult | undefined {
+  return event.processing_status === "completed"
+    ? event.acoustic_processing_results?.[0]
+    : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNullableNumberRecord(
+  value: unknown,
+): value is Record<string, number | null> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every(
+      (item) =>
+        item === null ||
+        (typeof item === "number" && Number.isFinite(item)),
+    )
+  );
+}
+
 export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
-  if (!value || typeof value !== "object" || !Array.isArray((value as { events?: unknown }).events)) {
+  if (!isRecord(value) || !Array.isArray(value.events)) {
     throw new Error("Unexpected development dashboard response.");
   }
-  const events = (value as { events: unknown[] }).events;
+  const events = value.events;
   for (const event of events) {
-    if (!event || typeof event !== "object") throw new Error("Invalid generated event record.");
-    const row = event as Record<string, unknown>;
+    if (!isRecord(event)) throw new Error("Invalid generated event record.");
+    const row = event;
     if (
       typeof row.id !== "string" ||
       typeof row.event_id !== "string" ||
       typeof row.started_at !== "string" ||
+      !Number.isFinite(Date.parse(row.started_at)) ||
+      (row.upload_error !== null && typeof row.upload_error !== "string") ||
+      (row.processing_error !== null && typeof row.processing_error !== "string") ||
       row.data_provenance !== "generated_demo" ||
       !["pending", "processing", "completed", "incomplete", "failed"].includes(String(row.processing_status)) ||
       !["uploading", "complete", "failed"].includes(String(row.upload_status))
@@ -166,29 +204,61 @@ export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
     if (row.acoustic_processing_results !== null && !Array.isArray(row.acoustic_processing_results)) {
       throw new Error("Invalid generated result relation.");
     }
-    for (const result of (row.acoustic_processing_results ?? []) as unknown[]) {
-      if (!result || typeof result !== "object") throw new Error("Invalid generated prediction result.");
-      const prediction = result as Record<string, unknown>;
+    for (const result of row.acoustic_processing_results ?? []) {
+      if (!isRecord(result)) throw new Error("Invalid generated prediction result.");
+      const prediction = result;
       const scores = prediction.class_scores;
+      const nodeFeatures = prediction.node_features;
+      const quality = prediction.signal_quality;
+      const features = prediction.features;
       if (
-        !["No Detectable Response", "Weak Response", "Moderate Response", "Strong Response"].includes(
-          String(prediction.predicted_response),
-        ) ||
-        !scores ||
-        typeof scores !== "object" ||
+        ![
+          "No Detectable Response",
+          "Weak Response",
+          "Moderate Response",
+          "Strong Response",
+        ].includes(String(prediction.predicted_response)) ||
+        !isRecord(scores) ||
+        !isRecord(nodeFeatures) ||
+        !isNullableNumberRecord(nodeFeatures.feeding) ||
+        !isNullableNumberRecord(nodeFeatures.reference) ||
+        !isNullableNumberRecord(features) ||
+        !isRecord(quality) ||
         !["model_version", "processing_timestamp", "signal_quality_status", "model_provenance",
           "deployment_status", "score_kind", "feature_mapping_status"].every(
           (field) => typeof prediction[field] === "string",
-        )
+        ) ||
+        !Number.isFinite(Date.parse(String(prediction.processing_timestamp))) ||
+        prediction.model_provenance !== "synthetic-only" ||
+        prediction.deployment_status !== "experimental-generated-demo"
       ) {
         throw new Error("Invalid generated prediction result.");
       }
-      const scoreRecord = scores as Record<string, unknown>;
-      const labels = ["No Detectable Response", "Weak Response", "Moderate Response", "Strong Response"];
+      const labels = [
+        "No Detectable Response",
+        "Weak Response",
+        "Moderate Response",
+        "Strong Response",
+      ];
       if (
-        Object.keys(scoreRecord).length !== labels.length ||
-        labels.some((label) => typeof scoreRecord[label] !== "number" ||
-          !Number.isFinite(scoreRecord[label]) || scoreRecord[label] < 0 || scoreRecord[label] > 1)
+        Object.keys(scores).length !== labels.length ||
+        labels.some(
+          (label) =>
+            typeof scores[label] !== "number" ||
+            !Number.isFinite(scores[label]) ||
+            scores[label] < 0 ||
+            scores[label] > 1,
+        ) ||
+        !Object.values(quality).every(
+          (nodeQuality) =>
+            isRecord(nodeQuality) &&
+            Object.values(nodeQuality).every(
+              (item) =>
+                item === null ||
+                typeof item === "string" ||
+                (typeof item === "number" && Number.isFinite(item)),
+            ),
+        )
       ) {
         throw new Error("Invalid generated class scores.");
       }

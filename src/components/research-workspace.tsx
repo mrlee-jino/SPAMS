@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AudioLines,
   ChevronRight,
   Menu,
   RefreshCw,
@@ -182,6 +183,18 @@ export function ResearchWorkspace({
             </nav>
           </div>
         ))}
+        <div>
+          <p className="research-nav-label">Development</p>
+          <nav className="research-nav" aria-label="Development">
+            <Link
+              href="/development/acoustic"
+              onClick={() => setMobileNavigationOpen(false)}
+            >
+              <AudioLines size={17} />
+              <span>Generated acoustic demo</span>
+            </Link>
+          </nav>
+        </div>
         <div className="research-sidebar-foot">
           <strong>Two monitoring nodes</strong>
           <p>Feeding Zone · Reference Zone</p>

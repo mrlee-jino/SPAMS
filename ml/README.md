@@ -113,6 +113,8 @@ The deployed schema already contains `acquisition_events` and `adc_waveform_wind
 
 The first local integration event completed with a `Strong Response` prediction and uncalibrated scores (No Detectable 0.0725, Weak 0.0598, Moderate 0.2745, Strong 0.5931). No response/observer label exists for this generated event, so the prediction has no accuracy interpretation. It verifies only local pipeline execution.
 
+Cloud integration status: the user applied the corrected migration; the worker uploaded `adc-demo-v1-0024`, processed it, and verified 100 windows (50 per node) plus exactly one result. It produced the same experimental `Strong Response` output. A production-server authorized request to `/api/development/acoustic` returned HTTP 200 with this event; an unauthenticated request returned HTTP 401. The real response passes the dashboard parser. The first development-server request timed out during route compilation, but production API/database access succeeds. Do not generate or upload more events until current Supabase capacity is confirmed; the previous capacity measurement predates the existing event upload.
+
 Apply `supabase/migrations/202612110002_generated_waveform_processing.sql` after verifying migration history. The SQL is additive and repeat-safe for the inspected event/window schema; it preserves existing rows and RLS, and adds no Storage bucket. If the migration is already marked applied, do not edit migration history blindly—verify that the results table, checksum column, and worker functions exist first. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL from Supabase project settings (usually `https://<project-ref>.supabase.co`), not the `supabase.com` website. Keep `SUPABASE_SECRET_KEY` server-side and out of Git; the web page at `/development/acoustic` prompts for `SPAMS_DEMO_TOKEN` and sends it only in an Authorization header. It does not persist the token. Do not copy secret values into command history or documentation; use the OS secret store or a protected environment in normal operation.
 
 The V2 synthetic feature generator defines ZCR as the expected crossing fraction derived from lag-one spectral autocorrelation, and MFCCs as coefficients 1–4 from its 18-band log-mel filter bank with its fixed DCT. The worker preserves those definitions on the 25 Hz spectral grid. V2's noisy transient count is not defined by a raw waveform detector; the demo uses a documented median/MAD envelope peak approximation. Consequently feature compatibility is unvalidated and predictions remain experimental, synthetic-only outputs.
@@ -172,3 +174,63 @@ The [event JSON schema](config/event_temporal_v2.schema.json) defines all 27 can
 Freeze the event phases and prediction cutoff, per-node baselines, activity parameters, acoustic units, and annotation resolution. Simulate temporally correlated activity with intermittent and sustained bouts, shared disturbances, node-dependent gain and missed detections, and realistic alignment or completeness failures. Document join keys and event-level provenance. Define response labels independently of the exported activity thresholds, keeping adjudicated observations or a distinct latent label process separate from detector outputs. Set aside independent synthetic conditions for evaluation and preserve the existing manuscript-configured forest as the comparison baseline.
 
 The current interfaces consume summaries. Future field use requires waveform acquisition, calibrated or comparable amplitude scales, reliable transient timing, synchronized node clocks, and chronologically valid baselines. Scalar ESP32 piezo telemetry does not supply those inputs. Candidate features have not yet been evaluated for discrimination between response classes.
+
+## Acoustic demo dashboard and Vercel preparation
+
+The private `/development/acoustic` view is linked in the research dashboard's Development navigation group. It shows the latest generated experimental classification and raw uncalibrated class scores, paired node features, stored feeding-minus-reference differences, processing-state counts, event selection/history, and historical charts built from returned Supabase rows. It clearly distinguishes generated records from actual research measurements; a missing result is unavailable, and the V2 synthetic model is never labeled validated. Generated predictions remain outside `feeding_predictions`.
+
+Final local verification:
+
+```powershell
+.\ml\.venv\Scripts\python.exe ml\run.py test
+node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs
+npm run typecheck
+npx eslint src tests scripts
+npm run build
+npm run start -- --port 3100
+```
+
+Results: 53 Python tests and 30 sequential Node tests passed; TypeScript, source/test/script ESLint, and the production build passed. The production page and authorized API returned HTTP 200; the API rejected an unauthenticated request with HTTP 401 and returned `adc-demo-v1-0024` completed with one result. The response was accepted by `parseAcousticDemoResponse`. The integrated browser verified the access/empty state, invalid-token error, and research navigation; its authenticated event visualization remains unverified. The repository-wide `npm run lint` scan was stopped after running for several minutes; concurrent full tests also caused an OOM, while the sequential full Node test command passed.
+
+For Vercel, configure these project environment variables:
+
+| Variable | Exposure |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public; used by dashboard clients |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public publishable key; RLS still applies |
+| `SUPABASE_SECRET_KEY` | Server-only; required by the protected acoustic API |
+| `SPAMS_DEMO_TOKEN` | Server-only, high entropy, at least 32 characters; required by the private demo API |
+
+Keep the secret key and demo token unprefixed and out of Git/browser bundles. `.env` is Git-ignored, and neither server-secret variable name appeared in `.next/static/chunks`. Prefer enabling the demo token only for a protected Preview deployment unless private production access is explicitly required. No commit or deployment was made.
+
+### Preparing nine more events (capacity confirmation required)
+
+The existing event `adc-demo-v1-0024` (pattern index 23, `bouts`) counts as 1 of 10. The proposed additional indices are `2, 8, 11, 16, 20, 27, 30, 34, 38`; these span the generator's four activity families and are fixed independently of classifier outputs. They generate event IDs `adc-demo-v1-0003`, `0009`, `0012`, `0017`, `0021`, `0028`, `0031`, `0035`, and `0039`. Do not run these commands until the user confirms current Supabase capacity. Nine events need at least 144 MB of raw database capacity, plus PostgreSQL overhead and headroom; JSON hex transfer is about twice the raw sample payload. The previous 46 MB-used report predates the existing cloud upload. The generator's `generate-one` command has no remote capacity check; `generate-batch` only compares a user-supplied capacity number to contiguous batch size and does not query Supabase.
+
+After confirming the current free capacity is sufficient, run from the repository root in PowerShell:
+
+```powershell
+$AvailableDatabaseCapacityMB = [double](Read-Host "Enter confirmed free Supabase database capacity in MB")
+if ($AvailableDatabaseCapacityMB -lt 144) { throw "At least 144 MB raw capacity plus storage overhead and safety headroom is required." }
+$python = ".\ml\.venv\Scripts\python.exe"
+$patterns = @(2, 8, 11, 16, 20, 27, 30, 34, 38)
+
+# Generate locally only after the capacity confirmation above.
+foreach ($index in $patterns) {
+    & $python ml\run.py worker generate-one --pattern-index $index --seed 20261211
+    if ($LASTEXITCODE -ne 0) { throw "Generation failed for pattern $index." }
+}
+
+# Upload each event only after confirming the generated local bundles.
+foreach ($index in $patterns) {
+    $eventId = "adc-demo-v1-{0:D4}" -f ($index + 1)
+    & $python ml\run.py worker upload "ml\data\generated_acquisition\v1\$eventId"
+    if ($LASTEXITCODE -ne 0) { throw "Upload failed for $eventId." }
+}
+
+# Process uploaded events idempotently.
+& $python ml\run.py worker process-all
+if ($LASTEXITCODE -ne 0) { throw "Cloud processing did not complete successfully." }
+```
+
+No additional events were generated or uploaded as part of this dashboard task. No Vercel deployment or Git commit was made.

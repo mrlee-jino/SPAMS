@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bearerToken, validDemoToken } from "../src/lib/server/demo-auth.ts";
-import { parseAcousticDemoResponse } from "../src/lib/dashboard.ts";
+import {
+  completedAcousticDemoResult,
+  parseAcousticDemoResponse,
+} from "../src/lib/dashboard.ts";
 
 test("development demo token requires a long exact bearer secret", () => {
   const secret = "a".repeat(32);
@@ -31,4 +34,72 @@ test("demo dashboard response requires generated records and valid processing st
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, data_provenance: "actual_research" }] }));
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, processing_status: "published" }] }));
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, acoustic_processing_results: [{}] }] }));
+});
+
+test("demo dashboard accepts missing measurements but rejects invalid model provenance and values", () => {
+  const result = {
+    predicted_response: "Moderate Response",
+    class_scores: {
+      "No Detectable Response": 0.1,
+      "Weak Response": 0.2,
+      "Moderate Response": 0.6,
+      "Strong Response": 0.1,
+    },
+    model_version: "synthetic-v2",
+    processing_timestamp: "2026-12-11T00:00:00Z",
+    signal_quality_status: "usable_generated_demo",
+    node_features: {
+      feeding: { rms: 0.25, dominant_hz: null },
+      reference: { rms: 0.1 },
+    },
+    features: { delta_rms: 0.15, delta_dominant_hz: null },
+    signal_quality: {
+      feeding: { clipped_sample_fraction: 0, window_count: 50 },
+      reference: { clipped_sample_fraction: 0, window_count: 50 },
+    },
+    model_provenance: "synthetic-only",
+    deployment_status: "experimental-generated-demo",
+    score_kind: "uncalibrated Random Forest mean class scores",
+    feature_mapping_status: "experimental mapping",
+  };
+  const event = {
+    id: "uuid",
+    event_id: "adc-demo-0001",
+    started_at: "2026-12-11T00:00:00Z",
+    processing_status: "completed",
+    upload_status: "complete",
+    upload_error: null,
+    processing_error: null,
+    data_provenance: "generated_demo",
+    acoustic_processing_results: [result],
+  };
+
+  assert.deepEqual(parseAcousticDemoResponse({ events: [event] }), [event]);
+  assert.equal(completedAcousticDemoResult(event), result);
+  assert.equal(
+    completedAcousticDemoResult({ ...event, processing_status: "incomplete" }),
+    undefined,
+  );
+  assert.throws(() =>
+    parseAcousticDemoResponse({
+      events: [{
+        ...event,
+        acoustic_processing_results: [{
+          ...result,
+          deployment_status: "validated",
+        }],
+      }],
+    }),
+  );
+  assert.throws(() =>
+    parseAcousticDemoResponse({
+      events: [{
+        ...event,
+        acoustic_processing_results: [{
+          ...result,
+          node_features: { feeding: { rms: Number.NaN }, reference: {} },
+        }],
+      }],
+    }),
+  );
 });
