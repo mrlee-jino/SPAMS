@@ -622,17 +622,6 @@ const modelSettings = [
 function ModelPerformancePage() {
   return (
     <>
-      <div className="research-pending-banner">
-        <ChartNoAxesCombined aria-hidden="true" />
-        <div>
-          <strong>Manuscript-reported evaluation</strong>
-          <p>
-            These are research results from the manuscript, not live dashboard
-            metrics or independently verified production performance.
-          </p>
-        </div>
-        <Badge tone="blue">RESEARCH REPORT</Badge>
-      </div>
       <div className="research-metric-grid">
         <article>
           <span>Test accuracy</span>
