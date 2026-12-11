@@ -5,6 +5,7 @@ import { acquisitionTimestamp, parseAcousticSelection, recordingPhase } from "..
 import {
   completedAcousticDemoResult,
   parseAcousticDemoResponse,
+  parsePublicAcousticDemoResponse,
 } from "../src/lib/dashboard.ts";
 
 test("development demo token requires a long exact bearer secret", () => {
@@ -35,6 +36,49 @@ test("demo dashboard response requires generated records and valid processing st
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, data_provenance: "actual_research" }] }));
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, processing_status: "published" }] }));
   assert.throws(() => parseAcousticDemoResponse({ events: [{ ...event, acoustic_processing_results: [{}] }] }));
+});
+
+test("public acoustic response only accepts generated demo summaries", () => {
+  const example = {
+    event_id: "adc-demo-v1-0003",
+    started_at: "2026-12-11T00:00:00Z",
+    source: "generated_demo",
+    predicted_response: "Moderate Response",
+    model_version: "synthetic-v2",
+    class_scores: {
+      "No Detectable Response": 0.1,
+      "Weak Response": 0.2,
+      "Moderate Response": 0.6,
+      "Strong Response": 0.1,
+    },
+    feeding_rms: 0.25,
+    reference_rms: 0.1,
+    feeding_dominant_hz: 1025,
+    reference_dominant_hz: null,
+    feeding_events_per_min: 5,
+    reference_events_per_min: 2,
+  };
+  assert.deepEqual(
+    parsePublicAcousticDemoResponse({ events: [example] }),
+    [example],
+  );
+  assert.deepEqual(parsePublicAcousticDemoResponse({ events: [] }), []);
+  assert.throws(() =>
+    parsePublicAcousticDemoResponse({ events: [{ ...example, source: "actual_research" }] }),
+  );
+  assert.throws(() =>
+    parsePublicAcousticDemoResponse({
+      events: [{
+        ...example,
+        class_scores: { ...example.class_scores, "Moderate Response": Number.NaN },
+      }],
+    }),
+  );
+  assert.throws(() =>
+    parsePublicAcousticDemoResponse({
+      events: [{ ...example, feeding_rms: Number.POSITIVE_INFINITY }],
+    }),
+  );
 });
 
 test("demo dashboard accepts missing measurements but rejects invalid model provenance and values", () => {

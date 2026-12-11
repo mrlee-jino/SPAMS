@@ -115,7 +115,7 @@ The first local integration event completed with a `Strong Response` prediction 
 
 For the original cloud integration, the user applied the corrected migration and the laptop worker completed `adc-demo-v1-0024` with 100 windows and one experimental `Strong Response` output. The production API returned HTTP 200 with authorization and HTTP 401 without it. The authenticated response passed the dashboard parser. The subsequent ten-event workflow is documented below.
 
-Apply `supabase/migrations/202612110002_generated_waveform_processing.sql` after verifying migration history. The SQL is additive and repeat-safe for the inspected event/window schema; it preserves existing rows and RLS, and adds no Storage bucket. If the migration is already marked applied, do not edit migration history blindly—verify that the results table, checksum column, and worker functions exist first. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL from Supabase project settings (usually `https://<project-ref>.supabase.co`), not the `supabase.com` website. Keep `SUPABASE_SECRET_KEY` server-side and out of Git; the web page at `/development/acoustic` prompts for `SPAMS_DEMO_TOKEN` and sends it only in an Authorization header. It does not persist the token. Do not copy secret values into command history or documentation; use the OS secret store or a protected environment in normal operation.
+Apply `supabase/migrations/202612110002_generated_waveform_processing.sql` after verifying migration history. The SQL is additive and repeat-safe for the inspected event/window schema; it preserves existing rows and RLS, and adds no Storage bucket. If the migration is already marked applied, do not edit migration history blindly—verify that the results table, checksum column, and worker functions exist first. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL from Supabase project settings (usually `https://<project-ref>.supabase.co`), not the `supabase.com` website. Keep `SUPABASE_SECRET_KEY` server-side and out of Git. Public `/development/acoustic` demo summaries use the anonymous, allowlisted `public_acoustic_examples` view and require no token; private processing and signal-window diagnostics still require `SPAMS_DEMO_TOKEN`, sent only as an Authorization header and never persisted. Do not copy secret values into command history or documentation; use the OS secret store or a protected environment in normal operation.
 
 The V2 synthetic feature generator defines ZCR as the expected crossing fraction derived from lag-one spectral autocorrelation, and MFCCs as coefficients 1–4 from its 18-band log-mel filter bank with its fixed DCT. The worker preserves those definitions on the 25 Hz spectral grid. V2's noisy transient count is not defined by a raw waveform detector; the demo uses a documented median/MAD envelope peak approximation. Consequently feature compatibility is unvalidated and predictions remain experimental, synthetic-only outputs.
 
@@ -177,7 +177,7 @@ The current interfaces consume summaries. Future field use requires waveform acq
 
 ## Acoustic demo dashboard and Vercel preparation
 
-The private `/development/acoustic` view is linked in the research dashboard's Development navigation group. It shows the latest generated experimental classification and raw uncalibrated class scores, paired node features, stored feeding-minus-reference differences, processing-state counts, event selection/history, and historical charts built from returned Supabase rows. It clearly distinguishes generated records from actual research measurements; a missing result is unavailable, and the V2 synthetic model is never labeled validated. Generated predictions remain outside `feeding_predictions`.
+The `/development/acoustic` page implementation shows the allowlisted completed generated-demo results through `public_acoustic_examples` without a passkey: latest classification, raw uncalibrated class scores, paired scalar features and event history. It clearly identifies the data as simulated and the V2 synthetic model as experimental, not field-validated. Detailed processing-state records and waveform-window diagnostics remain behind the optional server-token section. Generated predictions remain outside `feeding_predictions`; Vercel deployment is still pending.
 
 Final local verification:
 
@@ -198,8 +198,8 @@ For Vercel, configure these project environment variables:
 | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Public; used by dashboard clients |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public publishable key; RLS still applies |
-| `SUPABASE_SECRET_KEY` | Server-only; required by the protected acoustic API |
-| `SPAMS_DEMO_TOKEN` | Server-only, high entropy, at least 32 characters; required by the private demo API |
+| `SUPABASE_SECRET_KEY` | Server-only; required by protected diagnostics and server ingestion |
+| `SPAMS_DEMO_TOKEN` | Server-only, high entropy, at least 32 characters; required only by private demo diagnostics, not the public result summary |
 
 Keep the secret key and demo token unprefixed and out of Git/browser bundles. `.env` is Git-ignored, and neither server-secret variable name appeared in `.next/static/chunks`. Prefer enabling the demo token only for a protected Preview deployment unless private production access is explicitly required. No commit or deployment was made.
 

@@ -281,6 +281,58 @@ export interface PublicAcousticExample {
   reference_events_per_min: number | null;
 }
 
+export function parsePublicAcousticDemoResponse(value: unknown): PublicAcousticExample[] {
+  if (!isRecord(value) || !Array.isArray(value.events)) {
+    throw new Error("Unexpected public acoustic demo response.");
+  }
+  const rows = value.events;
+  const labels = [
+    "No Detectable Response",
+    "Weak Response",
+    "Moderate Response",
+    "Strong Response",
+  ];
+  const features = [
+    "feeding_rms",
+    "reference_rms",
+    "feeding_dominant_hz",
+    "reference_dominant_hz",
+    "feeding_events_per_min",
+    "reference_events_per_min",
+  ];
+  for (const item of rows) {
+    if (!isRecord(item)) throw new Error("Invalid public acoustic demo record.");
+    const scores = item.class_scores;
+    if (
+      typeof item.event_id !== "string" ||
+      !item.event_id ||
+      typeof item.started_at !== "string" ||
+      !Number.isFinite(Date.parse(item.started_at)) ||
+      item.source !== "generated_demo" ||
+      !labels.includes(String(item.predicted_response)) ||
+      typeof item.model_version !== "string" ||
+      !item.model_version ||
+      !isRecord(scores) ||
+      Object.keys(scores).length !== labels.length ||
+      labels.some(
+        (label) =>
+          typeof scores[label] !== "number" ||
+          !Number.isFinite(scores[label]) ||
+          scores[label] < 0 ||
+          scores[label] > 1,
+      ) ||
+      features.some(
+        (feature) =>
+          item[feature] !== null &&
+          (typeof item[feature] !== "number" || !Number.isFinite(item[feature])),
+      )
+    ) {
+      throw new Error("Invalid public acoustic demo record.");
+    }
+  }
+  return rows as PublicAcousticExample[];
+}
+
 export interface DashboardSnapshot {
   ponds: Pond[];
   pond: Pond | null;

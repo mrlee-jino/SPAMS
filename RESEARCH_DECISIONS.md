@@ -109,3 +109,4 @@ The approved settings, schema, threshold, simulation assumptions, and leakage se
 ## Public acoustic showcase
 
 - The approved public showcase uses `public_acoustic_examples` for the ten selected completed simulation events. It reports numeric RMS, dominant frequency, detection rate and model scores using the stored acquisition timestamps. The public pages identify the generated data as simulation. The source records, waveform data, historical field results and gateway telemetry stay in their existing tables and authorization paths.
+- The `/development/acoustic` public results section may read that same allowlisted view without a passkey. The public endpoint must use the anonymous Supabase client and return only view columns; detailed processing records and window visualizations remain passkey-protected. Preserve visible simulation and experimental-model provenance.

@@ -169,6 +169,18 @@
 }
 .development-demo-heading h1 { margin: 0; font-size: clamp(23px, 3vw, 30px); }
 .development-demo-heading .research-inline-link { margin: 0; }
+.development-demo-public-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 14px;
+}
+.development-demo-public-header h2 { margin: 0; color: #dce7f1; font-size: 17px; }
+.development-demo-public-header p { margin: 6px 0 0; color: #aab8c7; font-size: 12px; line-height: 1.5; }
+.development-demo-private { margin-top: 28px; border-top: 1px solid #253342; padding-top: 14px; }
+.development-demo-private > summary { color: #aab8c7; font-size: 12px; font-weight: 600; cursor: pointer; }
+.development-demo-private[open] > summary { margin-bottom: 16px; }
 .development-demo-auth { display: flex; align-items: end; gap: 12px; margin-bottom: 20px; }
 .development-demo-auth label { flex: 0 1 400px; min-width: 0; }
 .development-demo-auth label,
@@ -335,6 +347,7 @@
 }
 @media (max-width: 420px) {
   .development-demo-auth { align-items: stretch; flex-direction: column; }
+  .development-demo-public-header { align-items: stretch; flex-direction: column; }
   .development-demo-auth label { flex-basis: auto; }
   .development-demo-auth button { align-self: start; }
   .development-demo-status-card { padding-inline: 10px; }

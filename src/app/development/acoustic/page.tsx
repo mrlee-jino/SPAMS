@@ -1,17 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer,
   Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { AcousticSignalAnalysis } from "@/components/acoustic-signal-analysis";
+import { PublicAcousticExamples } from "@/components/public-acoustic-examples";
 import { Panel } from "@/components/ui";
 import { acousticNodes, acquisitionTimestamp, formatAcousticNumber } from "@/lib/acoustic-signal";
 import {
-  completedAcousticDemoResult, parseAcousticDemoResponse, responseClasses, responseLabels,
-  type AcousticDemoEvent, type AcousticDemoResult,
+  completedAcousticDemoResult, parseAcousticDemoResponse, parsePublicAcousticDemoResponse,
+  responseClasses, responseLabels, type AcousticDemoEvent, type AcousticDemoResult,
+  type PublicAcousticExample,
 } from "@/lib/dashboard";
 
 const classColors: Record<AcousticDemoResult["predicted_response"], string> = {
@@ -232,11 +234,49 @@ function HistoricalCharts({ items }: { items: { event: AcousticDemoEvent; result
 }
 
 export default function AcousticMonitoringPage() {
+  const [publicExamples, setPublicExamples] = useState<PublicAcousticExample[] | null>(null);
+  const [publicError, setPublicError] = useState("");
+  const [publicLoading, setPublicLoading] = useState(true);
+  const [publicRefresh, setPublicRefresh] = useState(0);
   const [token, setToken] = useState("");
   const [loaded, setLoaded] = useState<{ events: AcousticDemoEvent[]; token: string; revision: number }>();
   const [selectedEventId, setSelectedEventId] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    async function loadPublicResults() {
+      setPublicLoading(true);
+      setPublicError("");
+      try {
+        const response = await fetch("/api/development/acoustic/public", {
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        });
+        const body: unknown = await response.json();
+        if (!response.ok) {
+          throw new Error("Public acoustic demo results could not be loaded.");
+        }
+        const events = parsePublicAcousticDemoResponse(body);
+        if (active) setPublicExamples(events);
+      } catch (reason) {
+        if (active) {
+          setPublicError(
+            reason instanceof Error ? reason.message : "Public acoustic demo results could not be loaded.",
+          );
+        }
+      } finally {
+        if (active) setPublicLoading(false);
+      }
+    }
+    void loadPublicResults();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [publicRefresh]);
 
   async function loadResults(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -277,20 +317,50 @@ export default function AcousticMonitoringPage() {
         <h1>Acoustic Monitoring and Processing</h1>
         <Link className="research-inline-link" href="/">Back to Research Dashboard</Link>
       </header>
-      <form className="development-demo-auth" onSubmit={loadResults}>
-        <label>
-          Access Token
-          <input type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} required />
-        </label>
-        <button type="submit" disabled={loading}>{loading ? "Loading…" : loaded ? "Refresh Results" : "Load Results"}</button>
-      </form>
-      {error && <div className="research-error" role="alert"><strong>{error}</strong></div>}
-      {loading && !events.length && <p className="research-loading" role="status">Loading acquisition records…</p>}
-      {!loading && !events.length && !error && (
-        <p className="research-empty">{loaded ? "No acquisition events are available." : "Enter the access token to view acquisition events and processed results."}</p>
-      )}
-      {loaded && selected && (
-        <>
+      <section aria-labelledby="public-demo-results-title">
+        <div className="development-demo-public-header">
+          <div>
+            <h2 id="public-demo-results-title">Public Demo Results</h2>
+            <p>Generated recordings with experimental, uncalibrated scores. These are not field-validated classifications.</p>
+          </div>
+          <button type="button" className="development-demo-select-button" disabled={publicLoading}
+            onClick={() => setPublicRefresh((revision) => revision + 1)}>
+            {publicLoading ? "Refreshing…" : "Refresh Public Results"}
+          </button>
+        </div>
+        {publicError && <div className="research-error" role="alert"><strong>{publicError}</strong></div>}
+        {publicLoading && !publicExamples && <p className="research-loading" role="status">Loading public demo results…</p>}
+        {!publicLoading && !publicError && publicExamples?.length === 0 && (
+          <p className="research-empty">No completed public demo recordings are available.</p>
+        )}
+        {publicExamples && publicExamples.length > 0 && (
+          <>
+            <div className="development-demo-grid">
+              <PublicAcousticExamples records={publicExamples} view="overview" />
+              <PublicAcousticExamples records={publicExamples} view="scores" />
+            </div>
+            <PublicAcousticExamples records={publicExamples} view="acoustic" />
+            <PublicAcousticExamples records={publicExamples} view="history" />
+          </>
+        )}
+      </section>
+
+      <details className="development-demo-private">
+        <summary>Private processing and waveform diagnostics (access token required)</summary>
+        <form className="development-demo-auth" onSubmit={loadResults}>
+          <label>
+            Access Token
+            <input type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} required />
+          </label>
+          <button type="submit" disabled={loading}>{loading ? "Loading…" : loaded ? "Refresh Diagnostics" : "Load Diagnostics"}</button>
+        </form>
+        {error && <div className="research-error" role="alert"><strong>{error}</strong></div>}
+        {loading && !events.length && <p className="research-loading" role="status">Loading acquisition records…</p>}
+        {!loading && !events.length && !error && (
+          <p className="research-empty">{loaded ? "No acquisition events are available." : "Enter the access token to view private processing diagnostics."}</p>
+        )}
+        {loaded && selected && (
+          <>
           <section aria-label="Processing Status">
             <h2 className="development-demo-section-title">Processing Status</h2>
             <div className="development-demo-status-grid">
@@ -388,7 +458,8 @@ export default function AcousticMonitoringPage() {
             </div>
           </Panel>
         </>
-      )}
+        )}
+      </details>
     </main>
   );
 }
