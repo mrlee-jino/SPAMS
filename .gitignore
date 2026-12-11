@@ -6,3 +6,4 @@ out/
 *.tsbuildinfo
 *.env
 !*.env.example
+ml/data/generated_acquisition/

@@ -13,6 +13,7 @@ COMMANDS = {
     "experiment": "ml.experiments.run",
     "experiment-v2": "ml.experiments.v2_development",
     "final-v2": "ml.experiments.v2_final",
+    "worker": "ml.worker.run_worker",
 }
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -119,6 +119,83 @@ export interface FeedingPrediction {
   consensus_label: ResponseClass | null;
   tree_votes: [number, number, number, number];
 }
+export interface AcousticDemoResult {
+  predicted_response: string;
+  class_scores: Record<string, number>;
+  model_version: string;
+  processing_timestamp: string;
+  signal_quality_status: string;
+  node_features: {
+    feeding: Record<string, number>;
+    reference: Record<string, number>;
+  };
+  model_provenance: string;
+  deployment_status: string;
+  score_kind: string;
+  feature_mapping_status: string;
+}
+export interface AcousticDemoEvent {
+  id: string;
+  event_id: string;
+  started_at: string;
+  processing_status: string;
+  upload_status: string;
+  upload_error: string | null;
+  processing_error: string | null;
+  data_provenance: string;
+  acoustic_processing_results: AcousticDemoResult[] | null;
+}
+export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { events?: unknown }).events)) {
+    throw new Error("Unexpected development dashboard response.");
+  }
+  const events = (value as { events: unknown[] }).events;
+  for (const event of events) {
+    if (!event || typeof event !== "object") throw new Error("Invalid generated event record.");
+    const row = event as Record<string, unknown>;
+    if (
+      typeof row.id !== "string" ||
+      typeof row.event_id !== "string" ||
+      typeof row.started_at !== "string" ||
+      row.data_provenance !== "generated_demo" ||
+      !["pending", "processing", "completed", "incomplete", "failed"].includes(String(row.processing_status)) ||
+      !["uploading", "complete", "failed"].includes(String(row.upload_status))
+    ) {
+      throw new Error("Invalid generated event record.");
+    }
+    if (row.acoustic_processing_results !== null && !Array.isArray(row.acoustic_processing_results)) {
+      throw new Error("Invalid generated result relation.");
+    }
+    for (const result of (row.acoustic_processing_results ?? []) as unknown[]) {
+      if (!result || typeof result !== "object") throw new Error("Invalid generated prediction result.");
+      const prediction = result as Record<string, unknown>;
+      const scores = prediction.class_scores;
+      if (
+        !["No Detectable Response", "Weak Response", "Moderate Response", "Strong Response"].includes(
+          String(prediction.predicted_response),
+        ) ||
+        !scores ||
+        typeof scores !== "object" ||
+        !["model_version", "processing_timestamp", "signal_quality_status", "model_provenance",
+          "deployment_status", "score_kind", "feature_mapping_status"].every(
+          (field) => typeof prediction[field] === "string",
+        )
+      ) {
+        throw new Error("Invalid generated prediction result.");
+      }
+      const scoreRecord = scores as Record<string, unknown>;
+      const labels = ["No Detectable Response", "Weak Response", "Moderate Response", "Strong Response"];
+      if (
+        Object.keys(scoreRecord).length !== labels.length ||
+        labels.some((label) => typeof scoreRecord[label] !== "number" ||
+          !Number.isFinite(scoreRecord[label]) || scoreRecord[label] < 0 || scoreRecord[label] > 1)
+      ) {
+        throw new Error("Invalid generated class scores.");
+      }
+    }
+  }
+  return events as AcousticDemoEvent[];
+}
 export interface DashboardSnapshot {
   ponds: Pond[];
   pond: Pond | null;

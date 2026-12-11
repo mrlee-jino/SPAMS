@@ -12,13 +12,14 @@ const boot = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 async function setup(publicAccess = false) {
   const db = new PGlite();
   await db.exec(
-    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated,service_role;`,
+    `create role anon;create role authenticated;create role service_role bypassrls;create schema auth;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;grant usage on schema auth to authenticated,service_role;grant execute on function auth.uid() to authenticated,service_role;create schema storage;create table storage.buckets(id text primary key,name text not null,public boolean not null,file_size_limit bigint,allowed_mime_types text[]);`,
   );
   for (const file of [
     "202610310001_phase2.sql",
     "202610310002_device_workflows.sql",
     "202611180001_water_quality_telemetry.sql",
     "202612080001_vibration_telemetry.sql",
+    "202612110002_generated_waveform_processing.sql",
   ])
     await db.exec(
       await readFile(
@@ -43,6 +44,170 @@ async function setup(publicAccess = false) {
   );
   return db;
 }
+async function setupWaveform() {
+  const db = new PGlite();
+  await db.exec(
+    `create role anon;create role authenticated;create role service_role bypassrls;create schema storage;create table storage.buckets(id text primary key,name text not null,public boolean not null,file_size_limit bigint,allowed_mime_types text[]);`,
+  );
+  await db.exec(
+    `create table public.acquisition_events (
+      id uuid primary key default gen_random_uuid(),
+      started_at timestamptz not null,
+      baseline_seconds integer not null,
+      feeding_seconds integer not null,
+      observation_seconds integer not null,
+      estimated_feed_g double precision,
+      days_after_stocking integer,
+      source text not null,
+      processing_status text not null default 'incomplete'
+        check (processing_status in ('pending','processing','completed','incomplete','failed')),
+      created_at timestamptz default now()
+    );
+    create table public.adc_waveform_windows (
+      id uuid primary key default gen_random_uuid(),
+      event_id uuid not null references public.acquisition_events(id) on delete cascade,
+      node_number smallint not null check (node_number in (1,2)),
+      window_index integer not null,
+      phase text not null check (phase in ('baseline','feeding','observation')),
+      sampled_at timestamptz not null,
+      sample_rate_hz integer not null,
+      adc_resolution_bits integer not null,
+      sample_storage_bits integer not null,
+      sample_count integer not null,
+      sample_encoding text not null,
+      adc_samples bytea not null,
+      temperature_c double precision,
+      ph_value double precision,
+      tds_ppm double precision,
+      turbidity_ntu double precision,
+      created_at timestamptz default now(),
+      unique (event_id,node_number,window_index),
+      check (octet_length(adc_samples) = sample_count * 2)
+    );
+    alter table public.acquisition_events enable row level security;
+    alter table public.adc_waveform_windows enable row level security;`,
+  );
+  await db.query(
+    `insert into public.acquisition_events
+      (id,started_at,baseline_seconds,feeding_seconds,observation_seconds,source,processing_status)
+     values ('88888888-8888-4888-8888-888888888888',now(),50,50,150,'hardware','pending')`,
+  );
+  const migration = await readFile(
+    new URL("../supabase/migrations/202612110002_generated_waveform_processing.sql", import.meta.url),
+    "utf8",
+  );
+  await db.exec(migration);
+  await db.exec(migration);
+  return db;
+}
+test("existing bytea waveform schema is preserved and workers claim/write idempotently", async () => {
+  const db = await setupWaveform();
+  try {
+    await db.exec("set role service_role");
+    const preserved = await db.query(
+      "select event_id,upload_status,source from acquisition_events where id='88888888-8888-4888-8888-888888888888'",
+    );
+    assert.deepEqual(preserved.rows, [{
+      event_id: null,
+      upload_status: "legacy",
+      source: "hardware",
+    }]);
+    const eventId = "99999999-9999-4999-8999-999999999999";
+    await db.query(
+      `insert into acquisition_events
+        (id,event_id,started_at,baseline_seconds,feeding_seconds,observation_seconds,
+         source,upload_status,processing_status)
+       values ($1,'demo',now(),50,50,150,'generated_demo','complete','pending')`,
+      [eventId],
+    );
+    const claim = await db.query(
+      "select claim_next_acquisition_event('worker-a',false) as event_id",
+    );
+    assert.equal(claim.rows[0].event_id, eventId);
+    assert.equal(
+      (await db.query("select claim_next_acquisition_event('worker-b',false) as event_id")).rows[0].event_id,
+      null,
+    );
+    await db.query(
+      "select set_acquisition_event_status($1,'worker-a','completed',null)",
+      [eventId],
+    );
+    const result = {
+      acquisition_event_id: eventId,
+      event_id: "demo",
+      event_at: new Date().toISOString(),
+      processing_status: "completed",
+      model_version: "synthetic-v2",
+      model_provenance: "synthetic-only",
+      deployment_status: "experimental-generated-demo",
+      predicted_response: "Moderate Response",
+      class_scores: JSON.stringify({
+        "No Detectable Response": 0.1,
+        "Weak Response": 0.2,
+        "Moderate Response": 0.6,
+        "Strong Response": 0.1,
+      }),
+      score_kind: "uncalibrated Random Forest mean class scores",
+      features: "{}",
+      node_features: "{}",
+      signal_quality_status: "usable_generated_demo",
+      signal_quality: "{}",
+      feature_mapping_status: "generated demo",
+      processing_timestamp: new Date().toISOString(),
+      data_provenance: "generated_demo",
+    };
+    const resultValues = [
+      result.acquisition_event_id, result.event_id, result.event_at, result.processing_status,
+      result.model_version, result.model_provenance,
+      result.deployment_status, result.predicted_response, result.class_scores,
+      result.score_kind, result.features, result.node_features, result.signal_quality_status,
+      result.signal_quality, result.feature_mapping_status, result.processing_timestamp,
+      result.data_provenance,
+    ];
+    await db.query(
+      `insert into acoustic_processing_results
+        (acquisition_event_id,event_id,event_at,processing_status,model_version,model_provenance,deployment_status,predicted_response,class_scores,
+         score_kind,features,node_features,signal_quality_status,signal_quality,feature_mapping_status,
+         processing_timestamp,data_provenance)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15,$16,$17)
+       on conflict (acquisition_event_id,model_version) do update set class_scores=excluded.class_scores`,
+      resultValues,
+    );
+    await db.query(
+      `insert into acoustic_processing_results
+        (acquisition_event_id,event_id,event_at,processing_status,model_version,model_provenance,deployment_status,predicted_response,class_scores,
+         score_kind,features,node_features,signal_quality_status,signal_quality,feature_mapping_status,
+         processing_timestamp,data_provenance)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11::jsonb,$12::jsonb,$13,$14::jsonb,$15,$16,$17)
+       on conflict (acquisition_event_id,model_version) do update set class_scores=excluded.class_scores`,
+      resultValues,
+    );
+    assert.equal((await db.query("select * from acoustic_processing_results")).rows.length, 1);
+    await assert.rejects(
+      db.query(
+        `insert into acoustic_processing_results
+          (acquisition_event_id,event_id,event_at,model_version,model_provenance,deployment_status,predicted_response,class_scores,
+           score_kind,features,node_features,signal_quality_status,signal_quality,feature_mapping_status,
+           processing_timestamp,data_provenance)
+         values ($1,'demo',now(),'bad','synthetic-only','experimental-generated-demo','Moderate Response','{}',
+         'uncalibrated Random Forest mean class scores','{}','{}','bad','{}','bad',now(),'generated_demo')`,
+        [eventId],
+      ),
+      /check constraint/,
+    );
+    await db.exec("reset role; set role anon");
+    await assert.rejects(db.query("select * from acquisition_events"), /permission denied/);
+    await assert.rejects(db.query("select * from adc_waveform_windows"), /permission denied/);
+    await assert.rejects(db.query("select * from acoustic_processing_results"), /permission denied/);
+    await db.exec("reset role");
+    assert.equal(
+      (await db.query("select * from storage.buckets where id='spams-adc-waveforms'")).rows.length,
+      0,
+    );
+  } finally {
+    await db.close();
+  }
+});
 test("feeding predictions are writable by the classifier and readable only for public ponds", async () => {
   const db = await setup(true);
   try {

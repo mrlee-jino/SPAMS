@@ -83,6 +83,40 @@ The acoustic interface expects recorded waveforms at a target 16 kHz, with inten
 
 For Raspberry Pi deployment, use a compatible Python and model dependency set, check the available ARM wheels, and verify predictions against known laptop outputs before measuring latency on the target device. Keep private recordings, credentials, trained artifacts, and generated reports outside Git.
 
+## Generated ADC waveform processing demo
+
+The approved development-only worker generates provenance-marked ADC records (no response or observer label is assigned), uploads binary windows in bounded batches to the existing `adc_waveform_windows.adc_samples` bytea column, reconstructs the paired event, filters 200–6,000 Hz, extracts features, and runs the frozen synthetic V2 model as an experimental demonstration. It reuses the existing `acquisition_events` and `adc_waveform_windows` tables, and never writes to the existing `feeding_predictions` tree-vote table. Generated sensor and feeding-context fields are simulated, and this workflow does not validate field feature compatibility or response accuracy.
+
+One event contains 100 binary windows: 50 per node, 80,000 samples/window, uint16 little-endian storage, and 16 MB of raw bytes. Forty events need at least 640 MB before storage overhead. Generate only one until the deployed private-bucket quota and available capacity have been verified.
+
+```powershell
+# Generate one deterministic paired event and process locally without Supabase credentials
+.\ml\.venv\Scripts\python.exe ml\run.py worker generate-one --pattern-index 23 --seed 20261211
+.\ml\.venv\Scripts\python.exe ml\run.py worker process-local ml\data\generated_acquisition\v1\adc-demo-v1-0024
+
+# If migration history shows this migration is pending, apply the additive migration.
+# Confirm sufficient database capacity before uploading any generated event.
+supabase db push
+$env:SUPABASE_SECRET_KEY = "<server-only project secret>"
+$env:SPAMS_DEMO_TOKEN = "<at least 32 random characters; configure in the Vercel server environment>"
+.\ml\.venv\Scripts\python.exe ml\run.py worker upload ml\data\generated_acquisition\v1\adc-demo-v1-0024
+.\ml\.venv\Scripts\python.exe ml\run.py worker process-one
+.\ml\.venv\Scripts\python.exe ml\run.py worker process-all
+.\ml\.venv\Scripts\python.exe ml\run.py worker retry-failed
+.\ml\.venv\Scripts\python.exe ml\run.py worker poll --interval-seconds 30
+
+# Only after measuring sufficient free database capacity; estimates 640 MB raw for all 40 events.
+.\ml\.venv\Scripts\python.exe ml\run.py worker generate-batch --start-pattern-index 0 --count 40 --available-database-capacity-mb <measured-free-database-capacity-mb>
+```
+
+The deployed schema already contains `acquisition_events` and `adc_waveform_windows`. The former migration attempted to create incompatible versions of these tables. The corrected migration uses `CREATE TABLE IF NOT EXISTS`, adds only worker metadata, preserves existing records and RLS, and adds `acoustic_processing_results` plus atomic claim/status functions. Existing ADC data is stored as one `bytea` per five-second window—not one row per sample. The expected raw size is 16 MB per event (about 32 MB transferred as JSON hex for all 100 windows, batched five at a time); 40 events require at least 640 MB of database payload before PostgreSQL overhead. No private Storage bucket is used by this integration path.
+
+The first local integration event completed with a `Strong Response` prediction and uncalibrated scores (No Detectable 0.0725, Weak 0.0598, Moderate 0.2745, Strong 0.5931). No response/observer label exists for this generated event, so the prediction has no accuracy interpretation. It verifies only local pipeline execution.
+
+Apply `supabase/migrations/202612110002_generated_waveform_processing.sql` after verifying migration history. The SQL is additive and repeat-safe for the inspected event/window schema; it preserves existing rows and RLS, and adds no Storage bucket. If the migration is already marked applied, do not edit migration history blindly—verify that the results table, checksum column, and worker functions exist first. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL from Supabase project settings (usually `https://<project-ref>.supabase.co`), not the `supabase.com` website. Keep `SUPABASE_SECRET_KEY` server-side and out of Git; the web page at `/development/acoustic` prompts for `SPAMS_DEMO_TOKEN` and sends it only in an Authorization header. It does not persist the token. Do not copy secret values into command history or documentation; use the OS secret store or a protected environment in normal operation.
+
+The V2 synthetic feature generator defines ZCR as the expected crossing fraction derived from lag-one spectral autocorrelation, and MFCCs as coefficients 1–4 from its 18-band log-mel filter bank with its fixed DCT. The worker preserves those definitions on the 25 Hz spectral grid. V2's noisy transient count is not defined by a raw waveform detector; the demo uses a documented median/MAD envelope peak approximation. Consequently feature compatibility is unvalidated and predictions remain experimental, synthetic-only outputs.
+
 ## Version 2 temporal feature engineering
 
 The Version 1 generator draws an event-level spectrum and one transient-rate summary per zone. It cannot recover the sequence or duration of activity within an event. The Version 2 extractor takes time-ordered window summaries from either a simulator or a future waveform-processing pipeline. It emits exactly one candidate feature record per paired event.
