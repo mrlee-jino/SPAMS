@@ -1,0 +1,24 @@
+{
+  "algorithm": "RandomForestClassifier",
+  "parameters": {
+    "n_estimators": 200,
+    "max_depth": null,
+    "min_samples_leaf": 2,
+    "class_weight": "balanced",
+    "random_state": 42
+  },
+  "class_labels": [
+    "No Detectable Response",
+    "Weak Response",
+    "Moderate Response",
+    "Strong Response"
+  ],
+  "manuscript_split": {"train": 30, "test": 10},
+  "acoustic": {
+    "sample_rate_hz": 16000,
+    "intended_resolution_bits": 24,
+    "analysis_band_hz": [200, 6000],
+    "window_seconds": 5,
+    "alignment_tolerance_ms": 100
+  }
+}
