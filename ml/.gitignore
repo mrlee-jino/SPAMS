@@ -17,3 +17,15 @@ __pycache__/
 !/models/*/.gitkeep
 /reports/*/*
 !/reports/*/.gitkeep
+!/data/synthetic/v2/
+!/models/synthetic/v2/
+!/reports/synthetic/v2/
+/data/synthetic/v2/*
+/models/synthetic/v2/*
+/reports/synthetic/v2/*
+!/data/synthetic/v2/.gitkeep
+!/data/synthetic/v2/generate_synthetic_v2.py
+!/data/synthetic/v2/simulation_config.json
+!/data/synthetic/v2/DATASET_DOCUMENTATION.md
+!/models/synthetic/v2/.gitkeep
+!/reports/synthetic/v2/.gitkeep

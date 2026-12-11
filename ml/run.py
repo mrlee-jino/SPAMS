@@ -10,6 +10,9 @@ COMMANDS = {
     "train": "ml.training.train_model",
     "evaluate": "ml.evaluation.evaluate_model",
     "predict": "ml.inference.predict",
+    "experiment": "ml.experiments.run",
+    "experiment-v2": "ml.experiments.v2_development",
+    "final-v2": "ml.experiments.v2_final",
 }
 ROOT = Path(__file__).resolve().parent.parent
 

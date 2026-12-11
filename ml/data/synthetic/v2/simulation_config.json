@@ -1,0 +1,52 @@
+{
+  "development_per_class": 375,
+  "test_per_class": 125,
+  "development_seed": 42,
+  "test_seed": 2026,
+  "baseline_seconds": 50,
+  "introduction_seconds": 50,
+  "post_introduction_seconds": 150,
+  "window_seconds": 5,
+  "alignment_tolerance_ms": 100,
+  "rms_scale": "normalized linear full-scale amplitude",
+  "calibration": {
+    "seed": 42001,
+    "selection_events": 400,
+    "verification_events": 400,
+    "null_windows_per_node": 10,
+    "max_selection_false_trigger_rate": 0.05,
+    "sigma": 3,
+    "rms_floors": [
+      0,
+      0.001,
+      0.002,
+      0.004,
+      0.008,
+      0.016
+    ],
+    "rate_floors_per_min": [
+      0,
+      12,
+      24,
+      36,
+      48,
+      72,
+      120
+    ]
+  },
+  "frozen_activity_rule": {
+    "rms_sigma": 3,
+    "event_rate_sigma": 3,
+    "rms_minimum_increase": 0,
+    "event_rate_minimum_increase_per_min": 48
+  },
+  "spectral_power_components_in_order": [
+    "ambient",
+    "rain",
+    "aerator",
+    "pump",
+    "platform",
+    "feed_low",
+    "feed_high"
+  ]
+}

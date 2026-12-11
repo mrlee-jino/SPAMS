@@ -82,3 +82,59 @@ The inference input is a single JSON object with exactly the saved feature keys.
 The acoustic interface expects recorded waveforms at a target 16 kHz, with intended 24-bit capture, analysis from 200 to 6,000 Hz, five-second windows, and two-node alignment within 100 ms. Confirm hardware recording, saturation limits, time synchronization, filtering, baseline/noise levels, and feature definitions before implementing RMS energy, zero-crossing rate, spectral descriptors, MFCCs, event detection, and SNR. The current scalar piezo telemetry cannot supply those waveform features.
 
 For Raspberry Pi deployment, use a compatible Python and model dependency set, check the available ARM wheels, and verify predictions against known laptop outputs before measuring latency on the target device. Keep private recordings, credentials, trained artifacts, and generated reports outside Git.
+
+## Version 2 temporal feature engineering
+
+The Version 1 generator draws an event-level spectrum and one transient-rate summary per zone. It cannot recover the sequence or duration of activity within an event. The Version 2 extractor takes time-ordered window summaries from either a simulator or a future waveform-processing pipeline. It emits exactly one candidate feature record per paired event.
+
+### Inputs and activity detection
+
+Use the [window JSON schema](config/window_acoustic_v2.schema.json) and parse each record with `WindowSummary.from_record`. Required fields are `event_id`, `node_id` (`feeding` or `reference`), timezone-aware `started_at`, `duration_s`, nonnegative linear `rms`, and integer `acoustic_event_count`. Optional fields carry `baseline_contrast_db`, an upstream `activity_detected` audit flag, `spectral_features` such as centroid and MFCCs, and `burst_intervals_s`. Map hardware identifiers to study roles before extraction. The detector uses RMS and count. The supplied status, spectral values, and contrast are available for upstream or downstream work.
+
+Construct the analysis grid with `EventGrid.from_config(event_id, analysis_start, duration_s, config["acoustic"])`. Duration must be a positive multiple of the configured five-second window. Manuscript §2.3 describes a 250-second protocol with 50 seconds pre-feeding, 50 seconds feed introduction, and 150 seconds post-feeding. For example, use the first 50 seconds for baseline and a 200-second analysis grid when predicting after the whole protocol. For an earlier prediction, freeze an earlier cutoff and compute features using only windows available by that cutoff.
+
+Compute a separate baseline for each node from screened pre-feeding windows with `Baseline.from_windows(windows, source, grid=grid)`, or supply statistics from a separately validated measured or simulated baseline. The method computes population mean and standard deviation for RMS and event rate, with at least two windows from the same event and node ending by the analysis start. `ActivityRule` sets the threshold for each quantity to `baseline mean + max(k × baseline SD, minimum increase)`. A window is active if **either** RMS or detections/min strictly exceeds its threshold. Default margins are two standard deviations and zero minimum increase. These are provisional detector choices. Fix or estimate detector settings from baseline or development data independently of response labels, then freeze them for validation.
+
+### Exact feature names and definitions
+
+Each per-node suffix below occurs twice, prefixed by `feeding_` and `reference_`. Let W be the configured window duration in seconds, r the window RMS, c the acoustic event count, and e = 60c/W the window detection rate. Standard deviations are population standard deviations on the retained windows.
+
+| Per-node suffix | Definition | Unit |
+| --- | --- | --- |
+| `active_window_ratio` | Number of active observed windows divided by number of observed windows | Fraction |
+| `burst_count` | Count of complete annotated sub-window bursts across the analysis interval | Count |
+| `mean_burst_duration_s` | Average of annotated burst end minus start | Seconds |
+| `max_burst_duration_s` | Largest annotated burst end minus start | Seconds |
+| `mean_inactive_gap_s` | Mean length of observed inactive runs bounded by active runs on both sides, multiplied by W | Seconds |
+| `longest_active_run_s` | Longest run of consecutive observed active windows, multiplied by W | Seconds |
+| `rms_sd` | Population SD of r | RMS input units |
+| `rms_cv` | Population SD of r divided by its mean | Dimensionless |
+| `acoustic_event_rate_sd_per_min` | Population SD of e | Detections/min |
+| `mean_acoustic_event_rate_per_min` | Arithmetic mean of e | Detections/min |
+| `activity_persistence` | Number of adjacent active-to-active pairs divided by observed adjacent pairs whose first window is active | Fraction |
+
+A run is a sequence of windows crossing an event detector threshold. A burst is an independently resolved sub-window transient interval. Provide `burst_intervals_s` as ordered `[start, end]` offsets in seconds for complete bursts contained within each window. Use `[]` for a window confirmed to contain no bursts and `null` for unavailable timing. If annotations are partial, intervals cross a window boundary without reliable attribution, or a window is missing, the event's burst metrics are unavailable. With complete annotations and zero bursts, count is zero and both durations are `null`. Mean gap, persistence, and RMS CV are also `null` when there is no bounded gap, no eligible transition, or zero RMS mean, respectively. A window-level count alone cannot identify a burst duration.
+
+### Pairing and model projection
+
+Use `fuse_event(grid, feeding, reference, feeding_baseline, reference_baseline)`. Timestamps are assigned to their closest nominal slots. Each start must fall within the configured 100 ms of that slot, and the two node timestamps must be within 100 ms of one another. Repeated slots, conflicting event identifiers, unequal window lengths, invalid values, and nonaligned timestamps raise errors. Both nodes must use the same amplitude scale.
+
+The default requires a complete grid. Opt in to `allow_missing=True` to summarize the common matched slots with coverage metadata. Missing slots interrupt runs and prevent a transition or bounded gap from spanning unobserved intervals. No values are filled with zeros. When using partial coverage for comparisons, specify a minimum coverage rule before generating the dataset.
+
+Five additional columns are feeding minus reference on the **same paired slots**:
+
+| Feature | Unit |
+| --- | --- |
+| `delta_active_window_ratio` | Fraction difference |
+| `delta_rms_sd` | RMS input units |
+| `delta_mean_acoustic_event_rate_per_min` | Detections/min |
+| `delta_longest_active_run_s` | Seconds |
+| `delta_activity_persistence` | Fraction difference |
+
+The [event JSON schema](config/event_temporal_v2.schema.json) defines all 27 candidates under `features` and keeps IDs, clock fields and coverage in separate fields. Use `select_model_features(event, feature_names)` to project a frozen ordered feature list. It rejects metadata keys and unavailable values. Join labels, split, and provenance separately as event-table metadata, keeping all windows from each event in one partition. For the existing CSV validator and inference interface, export the selected finite feature values and their ordered schema. If a candidate is commonly unavailable, decide its eligibility or missing-data strategy using development data before evaluation.
+
+### Before generating the Version 2 synthetic dataset
+
+Freeze the event phases and prediction cutoff, per-node baselines, activity parameters, acoustic units, and annotation resolution. Simulate temporally correlated activity with intermittent and sustained bouts, shared disturbances, node-dependent gain and missed detections, and realistic alignment or completeness failures. Document join keys and event-level provenance. Define response labels independently of the exported activity thresholds, keeping adjudicated observations or a distinct latent label process separate from detector outputs. Set aside independent synthetic conditions for evaluation and preserve the existing manuscript-configured forest as the comparison baseline.
+
+The current interfaces consume summaries. Future field use requires waveform acquisition, calibrated or comparable amplitude scales, reliable transient timing, synchronized node clocks, and chronologically valid baselines. Scalar ESP32 piezo telemetry does not supply those inputs. Candidate features have not yet been evaluated for discrimination between response classes.

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SPAMS V2 acoustic window summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "node_id", "started_at", "duration_s", "rms", "acoustic_event_count"],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1},
+    "node_id": {"enum": ["feeding", "reference"], "description": "Stable study role; map physical identifiers upstream."},
+    "started_at": {"type": "string", "format": "date-time"},
+    "duration_s": {"type": "number", "exclusiveMinimum": 0, "description": "Seconds; must equal configured window duration."},
+    "rms": {"type": "number", "minimum": 0, "description": "Linear RMS amplitude in a common, explicitly chosen scale."},
+    "acoustic_event_count": {"type": "integer", "minimum": 0},
+    "baseline_contrast_db": {"type": ["number", "null"], "description": "Optional active-to-baseline band power ratio in dB."},
+    "activity_detected": {"type": ["boolean", "null"], "description": "Optional upstream audit flag; the temporal detector recomputes activity."},
+    "spectral_features": {
+      "type": ["object", "null"],
+      "properties": {
+        "centroid_hz": {"type": "number", "minimum": 0},
+        "bandwidth_hz": {"type": "number", "minimum": 0},
+        "rolloff85_hz": {"type": "number", "minimum": 0},
+        "dominant_hz": {"type": "number", "minimum": 0},
+        "zcr": {"type": "number", "minimum": 0, "maximum": 1},
+        "spectral_entropy": {"type": "number", "minimum": 0, "maximum": 1}
+      },
+      "additionalProperties": {"type": "number"}
+    },
+    "burst_intervals_s": {
+      "type": ["array", "null"],
+      "description": "Complete sub-window intervals ordered by onset. Use null for unannotated windows and [] for confirmed absence.",
+      "items": {
+        "type": "array",
+        "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "exclusiveMinimum": 0}],
+        "minItems": 2,
+        "maxItems": 2
+      }
+    }
+  }
+}

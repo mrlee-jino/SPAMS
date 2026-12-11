@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SPAMS V2 paired event temporal summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "schema_version", "started_at", "duration_s", "window_seconds", "coverage", "features"],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 1},
+    "schema_version": {"const": 2},
+    "started_at": {"type": "string", "format": "date-time"},
+    "duration_s": {"type": "number", "exclusiveMinimum": 0},
+    "window_seconds": {"type": "integer", "minimum": 1},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected_windows", "paired_windows", "missing_feeding_slots", "missing_reference_slots"],
+      "properties": {
+        "expected_windows": {"type": "integer", "minimum": 1},
+        "paired_windows": {"type": "integer", "minimum": 1},
+        "missing_feeding_slots": {"$ref": "#/$defs/slots"},
+        "missing_reference_slots": {"$ref": "#/$defs/slots"}
+      }
+    },
+    "features": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "feeding_active_window_ratio", "feeding_burst_count", "feeding_mean_burst_duration_s",
+        "feeding_max_burst_duration_s", "feeding_mean_inactive_gap_s", "feeding_longest_active_run_s",
+        "feeding_rms_sd", "feeding_rms_cv", "feeding_acoustic_event_rate_sd_per_min",
+        "feeding_mean_acoustic_event_rate_per_min", "feeding_activity_persistence",
+        "reference_active_window_ratio", "reference_burst_count", "reference_mean_burst_duration_s",
+        "reference_max_burst_duration_s", "reference_mean_inactive_gap_s", "reference_longest_active_run_s",
+        "reference_rms_sd", "reference_rms_cv", "reference_acoustic_event_rate_sd_per_min",
+        "reference_mean_acoustic_event_rate_per_min", "reference_activity_persistence",
+        "delta_active_window_ratio", "delta_rms_sd", "delta_mean_acoustic_event_rate_per_min",
+        "delta_longest_active_run_s", "delta_activity_persistence"
+      ],
+      "patternProperties": {
+        "^(feeding|reference)_active_window_ratio$": {"type": "number", "minimum": 0, "maximum": 1},
+        "^(feeding|reference)_activity_persistence$": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "^(feeding|reference)_burst_count$": {"type": ["integer", "null"], "minimum": 0},
+        "^(feeding|reference)_(mean_burst_duration_s|max_burst_duration_s|mean_inactive_gap_s|rms_cv)$": {"type": ["number", "null"], "minimum": 0},
+        "^(feeding|reference)_(longest_active_run_s|rms_sd|acoustic_event_rate_sd_per_min|mean_acoustic_event_rate_per_min)$": {"type": "number", "minimum": 0}
+      },
+      "properties": {
+        "delta_active_window_ratio": {"type": "number", "minimum": -1, "maximum": 1},
+        "delta_rms_sd": {"type": "number"},
+        "delta_mean_acoustic_event_rate_per_min": {"type": "number"},
+        "delta_longest_active_run_s": {"type": "number"},
+        "delta_activity_persistence": {"type": ["number", "null"], "minimum": -1, "maximum": 1}
+      }
+    }
+  },
+  "$defs": {
+    "slots": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}}
+  }
+}
