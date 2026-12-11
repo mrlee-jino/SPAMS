@@ -158,7 +158,7 @@ export interface AcousticDemoEvent {
 export function completedAcousticDemoResult(
   event: AcousticDemoEvent,
 ): AcousticDemoResult | undefined {
-  return event.processing_status === "completed"
+  return event.processing_status === "completed" && event.upload_status === "complete"
     ? event.acoustic_processing_results?.[0]
     : undefined;
 }
@@ -182,11 +182,11 @@ function isNullableNumberRecord(
 
 export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
   if (!isRecord(value) || !Array.isArray(value.events)) {
-    throw new Error("Unexpected development dashboard response.");
+    throw new Error("Unexpected acoustic dashboard response.");
   }
   const events = value.events;
   for (const event of events) {
-    if (!isRecord(event)) throw new Error("Invalid generated event record.");
+    if (!isRecord(event)) throw new Error("Invalid acquisition event record.");
     const row = event;
     if (
       typeof row.id !== "string" ||
@@ -199,13 +199,13 @@ export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
       !["pending", "processing", "completed", "incomplete", "failed"].includes(String(row.processing_status)) ||
       !["uploading", "complete", "failed"].includes(String(row.upload_status))
     ) {
-      throw new Error("Invalid generated event record.");
+      throw new Error("Invalid acquisition event record.");
     }
     if (row.acoustic_processing_results !== null && !Array.isArray(row.acoustic_processing_results)) {
-      throw new Error("Invalid generated result relation.");
+      throw new Error("Invalid acoustic result relation.");
     }
     for (const result of row.acoustic_processing_results ?? []) {
-      if (!isRecord(result)) throw new Error("Invalid generated prediction result.");
+      if (!isRecord(result)) throw new Error("Invalid feeding response result.");
       const prediction = result;
       const scores = prediction.class_scores;
       const nodeFeatures = prediction.node_features;
@@ -232,7 +232,7 @@ export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
         prediction.model_provenance !== "synthetic-only" ||
         prediction.deployment_status !== "experimental-generated-demo"
       ) {
-        throw new Error("Invalid generated prediction result.");
+        throw new Error("Invalid feeding response result.");
       }
       const labels = [
         "No Detectable Response",
@@ -260,7 +260,7 @@ export function parseAcousticDemoResponse(value: unknown): AcousticDemoEvent[] {
             ),
         )
       ) {
-        throw new Error("Invalid generated class scores.");
+        throw new Error("Invalid Random Forest class scores.");
       }
     }
   }

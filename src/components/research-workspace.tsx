@@ -184,14 +184,14 @@ export function ResearchWorkspace({
           </div>
         ))}
         <div>
-          <p className="research-nav-label">Development</p>
-          <nav className="research-nav" aria-label="Development">
+          <p className="research-nav-label">Acoustics</p>
+          <nav className="research-nav" aria-label="Acoustics">
             <Link
               href="/development/acoustic"
               onClick={() => setMobileNavigationOpen(false)}
             >
               <AudioLines size={17} />
-              <span>Generated acoustic demo</span>
+              <span>Acoustic Monitoring</span>
             </Link>
           </nav>
         </div>

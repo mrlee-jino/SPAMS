@@ -98,9 +98,12 @@ async function setupWaveform() {
   );
   await db.exec(migration);
   await db.exec(migration);
+  const visualization = await readFile(new URL("../supabase/migrations/202612110003_acoustic_window_visualizations.sql", import.meta.url), "utf8");
+  await db.exec(visualization);
+  await db.exec(visualization);
   return db;
 }
-test("existing bytea waveform schema is preserved and workers claim/write idempotently", async () => {
+test("existing bytea waveform schema is preserved and workers claim/write idempotently", async (t) => {
   const db = await setupWaveform();
   try {
     await db.exec("set role service_role");
@@ -204,6 +207,25 @@ test("existing bytea waveform schema is preserved and workers claim/write idempo
       (await db.query("select * from storage.buckets where id='spams-adc-waveforms'")).rows.length,
       0,
     );
+    await t.test("acoustic window summaries are private, unique, and tied to stored waveforms", async () => {
+      await db.query(`insert into public.adc_waveform_windows
+        (event_id,node_number,window_index,phase,sampled_at,sample_rate_hz,adc_resolution_bits,sample_storage_bits,sample_count,sample_encoding,adc_samples)
+        values ($1,1,0,'baseline',now(),16000,12,16,1,'uint16_le',decode('0008','hex'))`, [eventId]);
+      const insert = `insert into public.acoustic_window_visualizations
+        (event_id,node_number,window_index,phase,sample_rate_hz,raw_envelope,filtered_envelope,spectrum,metrics,schema_version)
+        values ($1,$2,0,'baseline',16000,'[[0,0]]','[[0,0]]','{}','{}',1)`;
+      await db.exec("set role service_role");
+      await db.query(insert, [eventId, 1]);
+      await db.query(`${insert} on conflict (event_id,node_number,window_index) do nothing`, [eventId, 1]);
+      assert.equal((await db.query("select count(*)::int as total from public.acoustic_window_visualizations")).rows[0].total, 1);
+      await assert.rejects(db.query(insert, [eventId, 2]), /foreign key/);
+      await assert.rejects(db.query("delete from public.acoustic_window_visualizations"), /permission denied/);
+      for (const role of ["anon", "authenticated"]) {
+        await db.exec(`reset role; set role ${role}`);
+        await assert.rejects(db.query("select * from public.acoustic_window_visualizations"), /permission denied/);
+      }
+      await db.exec("reset role");
+    });
   } finally {
     await db.close();
   }

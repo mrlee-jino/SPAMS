@@ -1,78 +1,245 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
+  Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer,
+  Scatter, ScatterChart, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { Badge, Panel } from "@/components/ui";
+import { AcousticSignalAnalysis } from "@/components/acoustic-signal-analysis";
+import { Panel } from "@/components/ui";
+import { acousticNodes, acquisitionTimestamp, formatAcousticNumber } from "@/lib/acoustic-signal";
 import {
   completedAcousticDemoResult, parseAcousticDemoResponse, responseClasses, responseLabels,
-  type AcousticDemoEvent,
+  type AcousticDemoEvent, type AcousticDemoResult,
 } from "@/lib/dashboard";
 
+const classColors: Record<AcousticDemoResult["predicted_response"], string> = {
+  "No Detectable Response": "#8b9bad",
+  "Weak Response": "#73b8fa",
+  "Moderate Response": "#e9b764",
+  "Strong Response": "#39d3b5",
+};
+const classes = responseClasses.map((category) => responseLabels[category]);
+const shortClasses = ["No Detectable", "Weak", "Moderate", "Strong"];
+const statusLabels: Record<string, string> = {
+  pending: "Pending",
+  processing: "Processing",
+  completed: "Completed",
+  failed: "Failed",
+  incomplete: "Incomplete",
+  complete: "Complete",
+  uploading: "Uploading",
+  usable_generated: "Usable Signal",
+  usable_generated_demo: "Usable Signal",
+};
+const processingStates = ["pending", "processing", "completed", "failed", "incomplete"] as const;
+const chartTick = { fill: "#aab8c7", fontSize: 10 };
+const tooltipStyle = { background: "#142132", border: "1px solid #334455", color: "#e6edf5" };
+const percent = new Intl.NumberFormat("en-PH", { style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 const acousticMetrics = [
-  { label: "Acoustic RMS", key: "rms", unit: "normalized amplitude", digits: 5 },
+  { label: "RMS", key: "rms", difference: "delta_rms", unit: "Normalized amplitude", digits: 5 },
   { label: "Dominant frequency", key: "dominant_hz", unit: "Hz", digits: 1 },
-  { label: "Spectral centroid", key: "centroid_hz", unit: "Hz", digits: 1 },
+  { label: "Spectral centroid", key: "centroid_hz", difference: "delta_centroid_hz", unit: "Hz", digits: 1 },
   { label: "Spectral bandwidth", key: "bandwidth_hz", unit: "Hz", digits: 1 },
-  { label: "Spectral entropy", key: "spectral_entropy", unit: "unitless", digits: 4 },
-  { label: "Detected acoustic events", key: "detected_events_per_min", unit: "events/min", digits: 2 },
-  { label: "Baseline contrast", key: "baseline_contrast_db", unit: "dB", digits: 2 },
+  { label: "Spectral entropy", key: "spectral_entropy", difference: "delta_spectral_entropy", unit: "Unitless", digits: 4 },
+  { label: "Detected acoustic events per minute", key: "detected_events_per_min", difference: "delta_detected_events_per_min", unit: "Events/min", digits: 2 },
+  { label: "Baseline contrast", key: "baseline_contrast_db", difference: "delta_baseline_contrast_db", unit: "dB", digits: 2 },
 ] as const;
 
-const fusionDifferences = [
-  { label: "RMS difference", key: "delta_rms", unit: "normalized amplitude" },
-  { label: "Spectral centroid difference", key: "delta_centroid_hz", unit: "Hz" },
-  { label: "Spectral entropy difference", key: "delta_spectral_entropy", unit: "unitless" },
-  { label: "Detected-event difference", key: "delta_detected_events_per_min", unit: "events/min" },
-  { label: "Baseline contrast difference", key: "delta_baseline_contrast_db", unit: "dB" },
-] as const;
-
-const classColors = ["#8b9bad", "#73b8fa", "#e9b764", "#39d3b5"];
-
-function timestamp(value?: string | null) {
-  if (!value) return "Unavailable";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "Invalid timestamp"
-    : date.toLocaleString("en-PH", {
-        timeZone: "Asia/Manila",
-        dateStyle: "medium",
-        timeStyle: "short",
-      });
+function statusLabel(status?: string) {
+  return statusLabels[status ?? ""] ?? "Unavailable";
 }
 
-function formatNumber(value: number | null | undefined, digits = 3) {
-  return value == null || !Number.isFinite(value)
-    ? "Unavailable"
-    : value.toFixed(digits);
+function ModelVersion({ version }: { version: string }) {
+  return <span title={version} aria-label={version}>{version.split("-").at(-1)}</span>;
 }
 
-function predictionIndex(value: string) {
-  return responseClasses.findIndex(
-    (category) => responseLabels[category] === value,
+function Classification({ value }: { value: AcousticDemoResult["predicted_response"] }) {
+  return <span className="acoustic-category" style={{ color: classColors[value] }}>{value}</span>;
+}
+
+function clippingFraction(result: AcousticDemoResult, role: "feeding" | "reference") {
+  const value = result.signal_quality[role]?.clipped_sample_fraction;
+  return typeof value === "number" ? percent.format(value) : "Unavailable";
+}
+
+function EventDetails({ event, events, onSelect }: {
+  event: AcousticDemoEvent;
+  events: AcousticDemoEvent[];
+  onSelect: (id: string) => void;
+}) {
+  const result = completedAcousticDemoResult(event);
+  return (
+    <Panel title="Acquisition Event Details" action={(
+      <label className="development-demo-event-select">
+        Acquisition Event
+        <select value={event.id} onChange={(change) => onSelect(change.target.value)}>
+          {events.map((item) => (
+            <option key={item.id} value={item.id}>{item.event_id} · {acquisitionTimestamp(item.started_at)}</option>
+          ))}
+        </select>
+      </label>
+    )}>
+      <dl className="research-definition-list">
+        <div><dt>Started (PHT)</dt><dd>{acquisitionTimestamp(event.started_at)}</dd></div>
+        <div><dt>Upload Status</dt><dd>{statusLabel(event.upload_status)}</dd></div>
+        <div><dt>Processing Status</dt><dd>{statusLabel(event.processing_status)}</dd></div>
+        <div><dt>Signal Quality</dt><dd>{statusLabel(result?.signal_quality_status)}</dd></div>
+        <div><dt>Feeding Response</dt><dd>{result ? <Classification value={result.predicted_response} /> : "Unavailable"}</dd></div>
+      </dl>
+      {(event.processing_error || event.upload_error) && (
+        <p className="development-demo-error" role="status">{event.processing_error ?? event.upload_error}</p>
+      )}
+      {result ? (
+        <>
+          <h3 className="development-demo-subheading">Two-Node Sensor Fusion</h3>
+          <div className="research-table-wrap" tabIndex={0} role="region" aria-label="Two-node acoustic feature comparison">
+            <table className="research-table">
+              <thead><tr>
+                <th scope="col">Acoustic Feature</th>
+                <th scope="col">{acousticNodes[1].label}</th>
+                <th scope="col">{acousticNodes[2].label}</th>
+                <th scope="col">Difference (Node 1 − Node 2)</th>
+                <th scope="col">Unit</th>
+              </tr></thead>
+              <tbody>
+                {acousticMetrics.map((metric) => (
+                  <tr key={metric.key}>
+                    <th scope="row">{metric.label}</th>
+                    <td>{formatAcousticNumber(result.node_features.feeding[metric.key], metric.digits)}</td>
+                    <td>{formatAcousticNumber(result.node_features.reference[metric.key], metric.digits)}</td>
+                    <td>{"difference" in metric ? formatAcousticNumber(result.features[metric.difference], metric.digits) : "—"}</td>
+                    <td>{metric.unit}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">Clipped sample fraction</th>
+                  <td>{clippingFraction(result, "feeding")}</td>
+                  <td>{clippingFraction(result, "reference")}</td>
+                  <td>—</td>
+                  <td>%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="research-prose">The difference column shows stored Random Forest input features.</p>
+        </>
+      ) : <p className="research-empty">Processed results are unavailable for this acquisition event.</p>}
+    </Panel>
   );
 }
 
-export default function GeneratedAcousticDemoPage() {
+function HistoricalCharts({ items }: { items: { event: AcousticDemoEvent; result: AcousticDemoResult }[] }) {
+  const rows = items.map(({ event, result }) => ({
+    eventId: event.event_id,
+    time: Date.parse(event.started_at),
+    category: result.predicted_response,
+    responseIndex: classes.indexOf(result.predicted_response),
+    feedingRms: result.node_features.feeding.rms ?? null,
+    referenceRms: result.node_features.reference.rms ?? null,
+    feedingActivity: result.node_features.feeding.detected_events_per_min ?? null,
+    referenceActivity: result.node_features.reference.detected_events_per_min ?? null,
+  }));
+  const counts = classes.map((category, index) => ({
+    category: shortClasses[index],
+    fullCategory: category,
+    count: rows.filter((row) => row.category === category).length,
+    fill: classColors[category],
+  }));
+
+  const timeAxis = () => (
+    <XAxis dataKey="time" type="number" scale="time" domain={["dataMin", "dataMax"]}
+      ticks={rows.map((row) => row.time)} minTickGap={20} tick={chartTick}
+      tickFormatter={(value: number) => acquisitionTimestamp(value, true)} />
+  );
+
+  return rows.length ? (
+    <div className="development-demo-chart-grid">
+      <Panel title="Feeding Response History" subtitle="Acquisition timestamps in Philippine local time">
+        <div className="development-demo-chart">
+          <ResponsiveContainer width="100%" height="100%">
+            <ScatterChart margin={{ top: 12, right: 20, bottom: 4, left: 4 }}>
+              <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
+              {timeAxis()}
+              <YAxis dataKey="responseIndex" type="number" domain={[-0.3, 3.3]} ticks={[0, 1, 2, 3]}
+                tickFormatter={(index: number) => shortClasses[index] ?? ""} tick={chartTick} width={78} />
+              <Tooltip content={({ active, payload }) => {
+                const row = payload?.[0]?.payload as (typeof rows)[number] | undefined;
+                return active && row ? (
+                  <div className="acoustic-tooltip">
+                    <strong>{row.eventId}</strong>
+                    <span>{acquisitionTimestamp(row.time)} PHT</span>
+                    <Classification value={row.category} />
+                  </div>
+                ) : null;
+              }} />
+              <Scatter data={rows} isAnimationActive={false}>
+                {rows.map((row) => <Cell key={row.eventId} fill={classColors[row.category]} />)}
+              </Scatter>
+            </ScatterChart>
+          </ResponsiveContainer>
+        </div>
+      </Panel>
+
+      <Panel title="Classification Distribution" subtitle="Completed acquisition events">
+        <div className="development-demo-chart">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={counts} layout="vertical" margin={{ top: 8, right: 20, bottom: 4, left: 4 }}>
+              <CartesianGrid stroke="#253342" strokeDasharray="3 5" horizontal={false} />
+              <XAxis type="number" allowDecimals={false} tick={chartTick} />
+              <YAxis type="category" dataKey="category" tick={chartTick} width={78} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#223244" }}
+                labelFormatter={(label, payload) => payload?.[0]?.payload?.fullCategory ?? label} />
+              <Bar dataKey="count" name="Events" maxBarSize={24} isAnimationActive={false}>
+                {counts.map((row) => <Cell key={row.category} fill={row.fill} />)}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </Panel>
+
+      {([
+        { title: "Paired-Node RMS Trend", unit: "Normalized amplitude", feeding: "feedingRms", reference: "referenceRms" },
+        { title: "Paired-Node Acoustic Activity", unit: "Detected acoustic events per minute", feeding: "feedingActivity", reference: "referenceActivity" },
+      ] as const).map((chart) => (
+        <Panel title={chart.title} subtitle={chart.unit} key={chart.feeding}>
+          <ul className="acoustic-chart-legend" aria-label="Monitoring nodes">
+            {Object.values(acousticNodes).map((node) => (
+              <li key={node.label}><i style={{ background: node.color }} />{node.label}</li>
+            ))}
+          </ul>
+          <div className="development-demo-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={rows} margin={{ top: 10, right: 22, bottom: 4, left: 4 }}>
+                <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
+                {timeAxis()}
+                <YAxis domain={[0, "auto"]} tick={chartTick} width={54} />
+                <Tooltip contentStyle={tooltipStyle} labelFormatter={(value) => acquisitionTimestamp(Number(value))}
+                  formatter={(value) => typeof value === "number" ? formatAcousticNumber(value, chart.feeding === "feedingRms" ? 5 : 2) : "Unavailable"} />
+                <Line dataKey={chart.feeding} name={acousticNodes[1].label} stroke={acousticNodes[1].color}
+                  dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+                <Line dataKey={chart.reference} name={acousticNodes[2].label} stroke={acousticNodes[2].color}
+                  dot={{ r: 3 }} connectNulls={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </Panel>
+      ))}
+    </div>
+  ) : <p className="research-empty">Historical charts will appear after an acquisition event is processed.</p>;
+}
+
+export default function AcousticMonitoringPage() {
   const [token, setToken] = useState("");
-  const [events, setEvents] = useState<AcousticDemoEvent[]>([]);
+  const [loaded, setLoaded] = useState<{ events: AcousticDemoEvent[]; token: string; revision: number }>();
   const [selectedEventId, setSelectedEventId] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  async function loadResults(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
+  async function loadResults(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     setLoading(true);
     setError("");
     try {
@@ -82,503 +249,137 @@ export default function GeneratedAcousticDemoPage() {
         signal: AbortSignal.timeout(20000),
       });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error ?? "Demo records could not be loaded.");
-      const parsedEvents = parseAcousticDemoResponse(body);
-      setEvents(parsedEvents);
-      setSelectedEventId((current) =>
-        parsedEvents.some((item) => item.id === current)
-          ? current
-          : parsedEvents[0]?.id ?? "",
-      );
+      if (!response.ok) throw new Error(body.error ?? "Acquisition results could not be loaded.");
+      const events = parseAcousticDemoResponse(body).sort((a, b) => Date.parse(a.started_at) - Date.parse(b.started_at));
+      setLoaded((previous) => ({ events, token, revision: (previous?.revision ?? 0) + 1 }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Demo records could not be loaded.");
+      setError(reason instanceof Error ? reason.message : "Acquisition results could not be loaded.");
     } finally {
       setLoading(false);
     }
   }
 
-  const selectedEvent =
-    events.find((item) => item.id === selectedEventId) ?? events[0];
-  const selectedResult = selectedEvent
-    ? completedAcousticDemoResult(selectedEvent)
-    : undefined;
-  const completedEvents = useMemo(
-    () =>
-      events
-        .filter(
-          (item) =>
-            item.processing_status === "completed" &&
-            item.acoustic_processing_results?.length,
-        )
-        .slice()
-        .sort(
-          (a, b) => Date.parse(a.started_at) - Date.parse(b.started_at),
-        ),
-    [events],
-  );
-  const latestCompleted = completedEvents[completedEvents.length - 1];
-  const latestResult = latestCompleted?.acoustic_processing_results?.[0];
-  const processingCounts = useMemo(
-    () => ({
-      pending: events.filter((item) => item.processing_status === "pending").length,
-      processing: events.filter((item) => item.processing_status === "processing").length,
-      completed: events.filter((item) => item.processing_status === "completed").length,
-      failed: events.filter((item) => item.processing_status === "failed").length,
-      incomplete: events.filter((item) => item.processing_status === "incomplete").length,
-    }),
-    [events],
-  );
-  const lastProcessed = useMemo(
-    () =>
-      events
-        .flatMap((item) =>
-          (item.acoustic_processing_results ?? []).map((result) => ({
-            event: item,
-            result,
-          })),
-        )
-        .filter(({ event, result }) =>
-          event.processing_status === "completed" &&
-          Number.isFinite(Date.parse(result.processing_timestamp)),
-        )
-        .sort(
-          (a, b) =>
-            Date.parse(b.result.processing_timestamp) -
-            Date.parse(a.result.processing_timestamp),
-        )[0],
-    [events],
-  );
-  const chartRows = useMemo(
-    () =>
-      completedEvents.map((item) => {
-        const result = item.acoustic_processing_results?.[0];
-        const feeding = result?.node_features.feeding;
-        const reference = result?.node_features.reference;
-        return {
-          eventId: item.event_id,
-          startedAt: item.started_at,
-          time: new Date(item.started_at).toLocaleDateString("en-PH", {
-            timeZone: "Asia/Manila",
-            month: "short",
-            day: "numeric",
-          }),
-          responseIndex: predictionIndex(result?.predicted_response ?? ""),
-          feedingRms: feeding?.rms ?? null,
-          referenceRms: reference?.rms ?? null,
-          feedingActivity: feeding?.detected_events_per_min ?? null,
-          referenceActivity: reference?.detected_events_per_min ?? null,
-        };
-      }),
-    [completedEvents],
-  );
-  const classificationCounts = useMemo(
-    () =>
-      responseClasses.map((category, index) => ({
-        category: responseLabels[category],
-        count: completedEvents.filter(
-          (item) =>
-            item.acoustic_processing_results?.[0]?.predicted_response ===
-            responseLabels[category],
-        ).length,
-        fill: classColors[index],
-      })),
-    [completedEvents],
-  );
+  const events = loaded?.events ?? [];
+  const completed = events.flatMap((event) => {
+    const result = completedAcousticDemoResult(event);
+    return result ? [{ event, result }] : [];
+  });
+  const latest = completed.at(-1);
+  const lastProcessed = completed.reduce<AcousticDemoResult | undefined>((last, { result }) => (
+    !last || Date.parse(result.processing_timestamp) > Date.parse(last.processing_timestamp) ? result : last
+  ), undefined);
+  const selected = events.find((event) => event.id === selectedEventId) ?? latest?.event ?? events[0];
+  const signalEvent = completed.find(({ event }) => event.id === selected?.id)?.event ?? latest?.event;
 
   return (
     <main className="development-demo">
       <header className="development-demo-heading">
-        <div>
-          <span className="eyebrow">PRIVATE DEVELOPMENT VIEW · GENERATED ADC ONLY</span>
-          <h1>Generated waveform processing</h1>
-          <p>Generated inputs and synthetic-only model outputs; actual measurements and validated field predictions are not shown here.</p>
-        </div>
-        <div className="development-demo-heading-actions">
-          <Badge tone="amber">Experimental demo</Badge>
-          <Link className="research-inline-link" href="/">Back to research dashboard</Link>
-        </div>
+        <h1>Acoustic Monitoring and Processing</h1>
+        <Link className="research-inline-link" href="/">Back to Research Dashboard</Link>
       </header>
-      <form className="development-demo-auth" onSubmit={(event) => void loadResults(event)}>
+      <form className="development-demo-auth" onSubmit={loadResults}>
         <label>
-          Development access token
-          <input
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            required
-          />
+          Access Token
+          <input type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} required />
         </label>
-        <button type="submit" disabled={loading}>
-          {loading ? "Loading" : events.length ? "Refresh generated results" : "Load generated results"}
-        </button>
+        <button type="submit" disabled={loading}>{loading ? "Loading…" : loaded ? "Refresh Results" : "Load Results"}</button>
       </form>
-      {error && (
-        <div className="research-error" role="alert">
-          <div>
-            <strong>Generated results could not be refreshed</strong>
-            <p>{error}</p>
-          </div>
-          {events.length > 0 && <span>Previously loaded records remain visible.</span>}
-        </div>
-      )}
-      {loading && !events.length && (
-        <p className="research-loading" role="status">Authenticating and loading generated records from Supabase…</p>
-      )}
+      {error && <div className="research-error" role="alert"><strong>{error}</strong></div>}
+      {loading && !events.length && <p className="research-loading" role="status">Loading acquisition records…</p>}
       {!loading && !events.length && !error && (
-        <Panel title="Private generated-record access">
-          <p className="research-empty">
-            Enter the development access token to load generated acquisition records and processed results from Supabase.
-          </p>
-        </Panel>
+        <p className="research-empty">{loaded ? "No acquisition events are available." : "Enter the access token to view acquisition events and processed results."}</p>
       )}
-      {events.length > 0 && (
+      {loaded && selected && (
         <>
-          <p className="development-demo-provenance" role="note">
-            This isolated view contains generated waveform measurements only; actual water-quality telemetry remains on the research dashboard. Missing results are unavailable, and no validated field prediction is published here. Model scores are uncalibrated experimental outputs—not validated confidence or field classifications.
-          </p>
-          <section aria-label="Processing status summary">
-            <h2 className="development-demo-section-title">Processing status</h2>
+          <section aria-label="Processing Status">
+            <h2 className="development-demo-section-title">Processing Status</h2>
             <div className="development-demo-status-grid">
-              {([
-                ["Pending", processingCounts.pending],
-                ["Processing", processingCounts.processing],
-                ["Completed", processingCounts.completed],
-                ["Failed", processingCounts.failed],
-                ["Incomplete", processingCounts.incomplete],
-              ] as const).map(([label, count]) => (
-                <article className="development-demo-status-card" key={label}>
-                  <span>{label}</span>
-                  <strong>{count}</strong>
-                  <small>of {events.length} recent generated events</small>
+              {processingStates.map((status) => (
+                <article className="development-demo-status-card" key={status}>
+                  <span>{statusLabel(status)}</span>
+                  <strong>{events.filter((event) => event.processing_status === status).length}</strong>
                 </article>
               ))}
             </div>
           </section>
 
           <div className="development-demo-grid">
-            <Panel
-              title="Latest experimental classification"
-              subtitle={
-                latestCompleted
-                  ? `${latestCompleted.event_id} · ${timestamp(latestCompleted.started_at)}`
-                  : "No completed generated prediction is available"
-              }
-            >
-              {latestResult && latestCompleted ? (
+            <Panel title="Latest Feeding Response Classification" subtitle={latest
+              ? `${latest.event.event_id} · ${acquisitionTimestamp(latest.event.started_at)} PHT`
+              : undefined}>
+              {latest ? (
                 <>
-              <div className="research-status-row">
-                <strong>{latestResult.predicted_response}</strong>
-                <Badge tone="amber">Synthetic-only model</Badge>
-              </div>
+                  <p className="acoustic-latest-class"><Classification value={latest.result.predicted_response} /></p>
                   <dl className="research-definition-list">
-                    <div><dt>Event</dt><dd>{latestCompleted.event_id}</dd></div>
-                    <div><dt>Processing status</dt><dd>{latestCompleted.processing_status}</dd></div>
-                    <div><dt>Signal quality</dt><dd>{latestResult.signal_quality_status}</dd></div>
-                    <div><dt>Model version</dt><dd>{latestResult.model_version}</dd></div>
-                    <div><dt>Processing timestamp</dt><dd>{timestamp(latestResult.processing_timestamp)}</dd></div>
+                    <div><dt>Processing Status</dt><dd>{statusLabel(latest.event.processing_status)}</dd></div>
+                    <div><dt>Signal Quality</dt><dd>{statusLabel(latest.result.signal_quality_status)}</dd></div>
+                    <div><dt>Model Version</dt><dd><ModelVersion version={latest.result.model_version} /></dd></div>
+                    <div><dt>Processed (PHT)</dt><dd>{acquisitionTimestamp(latest.result.processing_timestamp)}</dd></div>
                   </dl>
                 </>
-              ) : (
-                <p className="research-empty">
-                  Predictions are unavailable until a complete event has been successfully processed.
-                </p>
-              )}
+              ) : <p className="research-empty">No completed classification is available.</p>}
             </Panel>
-            <Panel
-              title="Latest Random Forest class scores"
-              subtitle={
-                latestResult
-                  ? `${latestResult.score_kind} · not calibrated confidence`
-                  : "Unavailable until a completed prediction exists"
-              }
-            >
-              {latestResult ? (
+            <Panel title="Feeding Response Class Scores" subtitle="Uncalibrated Random Forest class scores for the latest event">
+              {latest ? (
                 <div className="development-demo-score-list">
-                  {responseClasses.map((category, index) => {
-                    const score = latestResult.class_scores[responseLabels[category]];
+                  {classes.map((category) => {
+                    const score = latest.result.class_scores[category];
                     return (
                       <div className="development-demo-score-row" key={category}>
-                        <span>{responseLabels[category]}</span>
-                        <div
-                          className="development-demo-score-track"
-                          aria-hidden="true"
-                        >
-                          <i style={{ width: `${score * 100}%`, background: classColors[index] }} />
+                        <Classification value={category} />
+                        <div className="development-demo-score-track" aria-hidden="true">
+                          <i style={{ width: `${score * 100}%`, background: classColors[category] }} />
                         </div>
-                        <strong>{score.toFixed(3)}</strong>
+                        <strong>{percent.format(score)}</strong>
                       </div>
                     );
                   })}
                 </div>
-              ) : (
-                <p className="research-empty">No class scores are available.</p>
-              )}
+              ) : <p className="research-empty">Class scores are unavailable.</p>}
             </Panel>
           </div>
 
-          <Panel
-            title="Generated event detail"
-            subtitle="Select an event to inspect its paired node features and stored fusion differences."
-            action={(
-              <label className="development-demo-event-select">
-                Event
-                <select
-                  aria-label="Select generated event"
-                  value={selectedEvent?.id ?? ""}
-                  onChange={(event) => setSelectedEventId(event.target.value)}
-                >
-                  {events.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.event_id} · {item.processing_status}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          >
-            {selectedEvent ? (
-              <>
-                <div className="development-demo-event-meta">
-                  <span><strong>Event:</strong> {selectedEvent.event_id}</span>
-                  <span><strong>Started:</strong> {timestamp(selectedEvent.started_at)}</span>
-                  <span><strong>Upload:</strong> {selectedEvent.upload_status}</span>
-                  <span><strong>Processing:</strong> {selectedEvent.processing_status}</span>
-                  {selectedResult && (
-                    <>
-                      <span><strong>Signal quality:</strong> {selectedResult.signal_quality_status}</span>
-                      <span><strong>Prediction:</strong> {selectedResult.predicted_response} · experimental</span>
-                    </>
-                  )}
-                </div>
-                {selectedEvent.processing_error && (
-                  <p className="development-demo-error" role="status">
-                    Processing detail: {selectedEvent.processing_error}
-                  </p>
-                )}
-                {selectedEvent.upload_error && (
-                  <p className="development-demo-error" role="status">
-                    Upload detail: {selectedEvent.upload_error}
-                  </p>
-                )}
-                {selectedResult ? (
-                  <>
-                    <div className="development-demo-grid">
-                      {([
-                        ["Feeding zone · Node 1", selectedResult.node_features.feeding, "feeding"],
-                        ["Reference zone · Node 2", selectedResult.node_features.reference, "reference"],
-                      ] as const).map(([title, features, role]) => (
-                        <Panel
-                          key={role}
-                          title={title}
-                          subtitle={`Signal quality: ${selectedResult.signal_quality_status}`}
-                        >
-                          <dl className="research-definition-list">
-                            {acousticMetrics.map((metric) => (
-                              <div key={metric.key}>
-                                <dt>{metric.label} · {metric.unit}</dt>
-                                <dd>{formatNumber(features[metric.key], metric.digits)}</dd>
-                              </div>
-                            ))}
-                            <div>
-                              <dt>Clipped sample fraction</dt>
-                              <dd>
-                                {formatNumber(
-                                  typeof selectedResult.signal_quality[role]?.clipped_sample_fraction === "number"
-                                    ? selectedResult.signal_quality[role].clipped_sample_fraction
-                                    : null,
-                                  5,
-                                )}
-                              </dd>
-                            </div>
-                          </dl>
-                        </Panel>
-                      ))}
-                    </div>
-                    <Panel
-                      title="Two-node comparison and sensor fusion"
-                      subtitle="Node values are separately extracted; stored deltas are feeding zone minus reference zone."
-                    >
-                      <div className="research-table-wrap">
-                        <table className="research-table">
-                          <thead>
-                            <tr>
-                              <th scope="col">Feature</th>
-                              <th scope="col">Feeding zone</th>
-                              <th scope="col">Reference zone</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {acousticMetrics.map((metric) => (
-                              <tr key={metric.key}>
-                                <th scope="row">{metric.label} ({metric.unit})</th>
-                                <td>{formatNumber(selectedResult.node_features.feeding[metric.key], metric.digits)}</td>
-                                <td>{formatNumber(selectedResult.node_features.reference[metric.key], metric.digits)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <h3 className="development-demo-subheading">Available fused differences</h3>
-                      <div className="research-table-wrap">
-                        <table className="research-table">
-                          <thead><tr><th scope="col">Difference</th><th scope="col">Feeding − reference</th></tr></thead>
-                          <tbody>
-                            {fusionDifferences.map((metric) => (
-                              <tr key={metric.key}>
-                                <th scope="row">{metric.label} ({metric.unit})</th>
-                                <td>{formatNumber(selectedResult.features[metric.key])}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p className="research-prose">{selectedResult.feature_mapping_status}</p>
-                    </Panel>
-                  </>
-                ) : (
-                  <p className="research-empty">
-                    Acoustic features and predictions are unavailable for this event because it has no processed result.
-                  </p>
-                )}
-              </>
-            ) : (
-              <p className="research-empty">Select a generated acquisition event.</p>
-            )}
+          <Panel title="Dataset and Model Information">
+            <dl className="research-definition-list">
+              <div><dt>Acquisition Provenance</dt><dd>Generated ADC recordings</dd></div>
+              <div><dt>Model</dt><dd>Random Forest Classifier</dd></div>
+              <div><dt>Model Provenance</dt><dd>Synthetic-only V2 training</dd></div>
+              <div><dt>Validation Status</dt><dd>Synthetic holdout evaluated. Field validation pending.</dd></div>
+              <div><dt>Model Configuration</dt><dd>200 decision trees · 42 input features</dd></div>
+              {latest && <div><dt>Model Version</dt><dd><ModelVersion version={latest.result.model_version} /></dd></div>}
+            </dl>
           </Panel>
 
-          <h2 className="development-demo-section-title">Historical analysis · Supabase results</h2>
-          {completedEvents.length ? (
-            <div className="development-demo-chart-grid">
-              <Panel title="Feeding-response history" subtitle="Experimental categories by event timestamp; ordinal positions are for display only.">
-                <div className="development-demo-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartRows}>
-                      <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
-                      <XAxis dataKey="time" tick={{ fill: "#8191a6", fontSize: 9 }} minTickGap={25} />
-                      <YAxis
-                        domain={[0, 3]}
-                        ticks={[0, 1, 2, 3]}
-                        tickFormatter={(value: number) => {
-                          const category = responseClasses[value];
-                          return category ? responseLabels[category].replace(" Response", "") : "";
-                        }}
-                        tick={{ fill: "#8191a6", fontSize: 8 }}
-                        width={92}
-                      />
-                      <Tooltip
-                        labelFormatter={(_, payload) => payload?.[0]?.payload?.eventId ?? ""}
-                        formatter={(value) => {
-                          const category = responseClasses[Number(value)];
-                          return [category ? responseLabels[category] : "Unavailable", "Experimental class"];
-                        }}
-                        contentStyle={{ background: "#142132", border: "1px solid #334455" }}
-                      />
-                      <Line
-                        type="stepAfter"
-                        dataKey="responseIndex"
-                        stroke="#e9b764"
-                        strokeWidth={2}
-                        dot={{ r: 3 }}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </Panel>
-              <Panel title="Classification distribution" subtitle="Counts among completed generated events returned by the API.">
-                <div className="development-demo-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={classificationCounts} margin={{ left: 0, right: 12, bottom: 24 }}>
-                      <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
-                      <XAxis dataKey="category" angle={-15} textAnchor="end" interval={0} tick={{ fill: "#8191a6", fontSize: 8 }} />
-                      <YAxis allowDecimals={false} tick={{ fill: "#8191a6", fontSize: 9 }} />
-                      <Tooltip contentStyle={{ background: "#142132", border: "1px solid #334455" }} />
-                      <Bar dataKey="count" name="Generated events" radius={[4, 4, 0, 0]}>
-                        {classificationCounts.map((entry) => <Cell key={entry.category} fill={entry.fill} />)}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Panel>
-              <Panel title="Paired-node RMS trend" subtitle="Normalized full-scale amplitude · data from completed generated events.">
-                <div className="development-demo-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartRows}>
-                      <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
-                      <XAxis dataKey="time" tick={{ fill: "#8191a6", fontSize: 9 }} minTickGap={25} />
-                      <YAxis domain={["auto", "auto"]} tick={{ fill: "#8191a6", fontSize: 9 }} />
-                      <Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload?.eventId ?? ""} contentStyle={{ background: "#142132", border: "1px solid #334455" }} />
-                      <Line dataKey="feedingRms" name="Feeding zone" stroke="#39d3b5" dot={false} connectNulls={false} isAnimationActive={false} />
-                      <Line dataKey="referenceRms" name="Reference zone" stroke="#73b8fa" dot={false} connectNulls={false} isAnimationActive={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </Panel>
-              <Panel title="Paired-node acoustic activity trend" subtitle="Detected acoustic events per minute · generated measurements only.">
-                <div className="development-demo-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={chartRows}>
-                      <CartesianGrid stroke="#253342" strokeDasharray="3 5" vertical={false} />
-                      <XAxis dataKey="time" tick={{ fill: "#8191a6", fontSize: 9 }} minTickGap={25} />
-                      <YAxis domain={["auto", "auto"]} tick={{ fill: "#8191a6", fontSize: 9 }} />
-                      <Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload?.eventId ?? ""} contentStyle={{ background: "#142132", border: "1px solid #334455" }} />
-                      <Line dataKey="feedingActivity" name="Feeding zone" stroke="#39d3b5" dot={false} connectNulls={false} isAnimationActive={false} />
-                      <Line dataKey="referenceActivity" name="Reference zone" stroke="#73b8fa" dot={false} connectNulls={false} isAnimationActive={false} />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
-              </Panel>
-            </div>
-          ) : (
-            <Panel title="Historical analysis">
-              <p className="research-empty">No completed generated predictions are available for historical charts.</p>
-            </Panel>
-          )}
+          <EventDetails event={selected} events={events} onSelect={setSelectedEventId} />
+          <AcousticSignalAnalysis key={loaded.revision} token={loaded.token} events={completed.map(({ event }) => event)}
+            event={signalEvent} onSelectEvent={setSelectedEventId} />
 
-          <Panel
-            title="Generated event history"
-            subtitle={`Most recent ${events.length} generated events returned from Supabase; predictions remain experimental.`}
-          >
-            <p className="research-prose">
-              Last successful processing: {lastProcessed ? `${timestamp(lastProcessed.result.processing_timestamp)} · ${lastProcessed.event.event_id}` : "Unavailable"}
-            </p>
-            <div className="research-table-wrap">
+          <section aria-labelledby="acoustic-history-title">
+            <h2 className="development-demo-section-title" id="acoustic-history-title">Historical Analysis</h2>
+            <HistoricalCharts items={completed} />
+          </section>
+
+          <Panel title="Feeding Event History" subtitle="Acquisition and processing timestamps in Philippine local time">
+            {lastProcessed && <p className="research-prose">Last successful processing · {acquisitionTimestamp(lastProcessed.processing_timestamp)} PHT</p>}
+            <div className="research-table-wrap" tabIndex={0} role="region" aria-label="Feeding Event History">
               <table className="research-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Event</th>
-                    <th scope="col">Started</th>
-                    <th scope="col">Origin</th>
-                    <th scope="col">Processing</th>
-                    <th scope="col">Prediction</th>
-                    <th scope="col">Model version</th>
-                    <th scope="col">Processing timestamp</th>
-                    <th scope="col">Details</th>
-                  </tr>
-                </thead>
+                <thead><tr>
+                  <th scope="col">Acquisition Event</th><th scope="col">Started</th><th scope="col">Processing Status</th>
+                  <th scope="col">Feeding Response</th><th scope="col">Model Version</th>
+                  <th scope="col">Processed</th><th scope="col">Details</th>
+                </tr></thead>
                 <tbody>
-                  {events.map((item) => {
-                    const prediction = completedAcousticDemoResult(item);
+                  {events.map((event) => {
+                    const result = completedAcousticDemoResult(event);
                     return (
-                      <tr key={item.id}>
-                        <th scope="row">{item.event_id}</th>
-                        <td>{timestamp(item.started_at)}</td>
-                        <td><Badge tone="blue">Generated ADC</Badge></td>
-                        <td>{item.processing_status}</td>
-                        <td>{prediction?.predicted_response ?? "Unavailable"}</td>
-                        <td>{prediction?.model_version ?? "Unavailable"}</td>
-                        <td>{timestamp(prediction?.processing_timestamp)}</td>
-                        <td>
-                          <button
-                            type="button"
-                            className="development-demo-select-button"
-                            aria-label={`Inspect ${item.event_id}`}
-                            onClick={() => setSelectedEventId(item.id)}
-                          >
-                            Inspect
-                          </button>
-                        </td>
+                      <tr key={event.id}>
+                        <th scope="row">{event.event_id}</th><td>{acquisitionTimestamp(event.started_at)}</td>
+                        <td>{statusLabel(event.processing_status)}</td>
+                        <td>{result ? <Classification value={result.predicted_response} /> : "Unavailable"}</td>
+                        <td>{result ? <ModelVersion version={result.model_version} /> : "Unavailable"}</td>
+                        <td>{acquisitionTimestamp(result?.processing_timestamp)}</td>
+                        <td><button type="button" className="development-demo-select-button"
+                          aria-label={`Inspect ${event.event_id}`} onClick={() => setSelectedEventId(event.id)}>Inspect</button></td>
                       </tr>
                     );
                   })}

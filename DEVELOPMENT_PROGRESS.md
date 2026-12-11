@@ -222,4 +222,47 @@ Do not generate or upload the remaining 39 event records: the reported remaining
 - **Browser verification:** The integrated browser rendered the private access/empty state, the invalid-token error, and the research dashboard's new Development navigation link. The authenticated event payload was verified against the actual API and parser. The authenticated event visualization itself was not completed in the integrated browser; attempts to bridge the local credential to browser automation were not retained or added to the application. Do not report the event as browser-render verified.
 - **Validation:** Python `ml/run.py test`: 53 passed. Sequential Node regression run (`node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs`): 30 passed. TypeScript check passed. `npx eslint src tests scripts` passed. Final `npm run build` passed. The repository-wide `npm run lint` scan remained slow and was stopped; an initial concurrent Node run aborted with an out-of-memory error, but the sequential full Node suite passed. The final production server and temporary test bridge are stopped.
 - **Credential/deployment preparation:** `.env` is ignored by Git. The production browser chunks contain neither `SUPABASE_SECRET_KEY` nor `SPAMS_DEMO_TOKEN`; the Supabase admin module is marked `server-only`. Required Vercel variables are `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and a high-entropy `SPAMS_DEMO_TOKEN` (at least 32 characters). Only the first two are public; keep the latter two in Vercel server environment variables. No commit or deployment was made.
-- **Event expansion remains gated:** No additional event was generated or uploaded, and no live Supabase quota check was available. The previously reported 46 MB used / 500 MB total predates the existing event upload. Nine more events require at least 144 MB raw waveform capacity plus PostgreSQL overhead and headroom. Once current capacity is confirmed, proposed pattern indices `[2, 8, 11, 16, 20, 27, 30, 34, 38]` span the generator's quiet, intermittent, bouts and sustained families, do not repeat existing pattern 23, and were not selected using classifier outputs. Commands are documented in `ml/README.md`.
+- At this earlier milestone, no additional event was uploaded and the previous capacity estimate predated the existing upload. The later expansion kept the same preselected quiet, intermittent, bouts and sustained patterns documented in `ml/README.md`.
+
+## Ten-event acquisition, monitoring and signal analysis
+
+- The live pre-expansion size was 62,782,161 bytes across PostgreSQL databases, including 47,666,867 bytes in the project database. The configured Free Plan quota is 500 MB. The batch required 144,000,000 additional raw waveform bytes before database and visualization overhead. The laptop rechecked capacity before each upload and sequenced generation, upload and processing one event at a time.
+- The additive visualization migration was applied with approval. RLS is enabled. Anonymous and authenticated database roles have no direct read grant. The service role has select, insert and update grants. The foreign key requires an existing raw waveform, and the primary key allows a single summary per event, node and window.
+- The acoustic dashboard keeps its existing authenticated route and dark layout. It presents readable statuses, percentage-formatted Random Forest class scores, chronological Philippine local timestamps, consistent node and response colors, a stored fusion-difference table and consolidated dataset and model information. The acquisition series and separate legacy simulation record remain distinct.
+- Acoustic Signal Analysis selects an event, node, recording phase and zero-based window. The backend reads only metadata or one compact summary per request. The worker reuses the existing decoder, normalization, filter and Supabase input for raw and filtered envelopes, a full-window FFT and window measurements. Summarization is a separate restart-safe worker action.
+- The ten-event series completed with 1,000 waveform windows, 500 from each node, and 80,000,000 ADC samples. Every event has one result from `20261211T032522Z-5713cd17`, four valid scores, and the complete ordered feature contract. The legacy simulation event remains in Supabase outside the series.
+- The hosted backfill wrote 1,000 visualization summaries. A second run wrote zero rows. The membership, metadata, phase, waveform length, scores and stored summary counts were verified against Supabase. The final cluster size was 222,370,513 bytes of the 500 MB quota, including 207,255,219 bytes in the project database. The visualization relation occupied 9,428,992 bytes, including indexes and TOAST storage. The waveform relation, which includes the legacy event, occupied 183,328,768 bytes.
+
+| Acquisition event | Started (PHT, 11 Dec 2026) | Predicted response |
+| --- | --- | --- |
+| `adc-demo-v1-0003` | 08:10 | Weak Response |
+| `adc-demo-v1-0009` | 08:40 | Weak Response |
+| `adc-demo-v1-0012` | 08:55 | Moderate Response |
+| `adc-demo-v1-0017` | 09:20 | Moderate Response |
+| `adc-demo-v1-0021` | 09:40 | Strong Response |
+| `adc-demo-v1-0024` | 09:55 | Strong Response |
+| `adc-demo-v1-0028` | 10:15 | Strong Response |
+| `adc-demo-v1-0031` | 10:30 | Strong Response |
+| `adc-demo-v1-0035` | 10:50 | Strong Response |
+| `adc-demo-v1-0039` | 11:10 | Strong Response |
+
+The classification distribution is 0 No Detectable, 2 Weak, 2 Moderate and 6 Strong.
+
+Python passed 57 regression tests. Node passed 33 tests with one test process at a time and one WebAssembly compilation task after an initial database-test run exhausted the laptop's available memory. `npm run typecheck` and `npx eslint src tests scripts` passed.
+
+`npm run build` passed on Next.js 16.4.6. The local production server passed authenticated and unauthenticated API checks, phase and window validation, and missing-event handling against Supabase. Headless Chrome exercised all four signal selectors, waveform and spectrum rendering, the min/max tooltip, missing-summary and failed-request states, retry, and widths from 320 through 1,440 pixels without horizontal page overflow. The largest sampled summary response was 18,029 bytes. The deployed Vercel results API also returned all ten acquisition events. The refreshed interface and signal route were verified locally, with Vercel deployment held for approval. The configured server credential values were absent from the 43 browser JavaScript chunks checked.
+
+### Commit and deployment
+
+The Supabase SQL migration `202612110003_acoustic_window_visualizations.sql` is already applied to the existing project. For another environment, apply it after `202612110002_generated_waveform_processing.sql` and run `ml/run.py worker visualize` against that environment's completed acquisition recordings before deployment.
+
+After approval, run the following from the repository root to create and push the commit:
+
+```powershell
+git add -- PROJECT_CONTEXT.md DEVELOPMENT_PROGRESS.md RESEARCH_DECISIONS.md ml/README.md ml/worker/run_worker.py ml/worker/visualizations.py ml/tests/test_acoustic_visualizations.py src/app/api/development/acoustic/route.ts src/app/api/development/acoustic/signal/route.ts src/app/development/acoustic/page.tsx src/app/research.css src/components/acoustic-signal-analysis.tsx src/components/research-workspace.tsx src/lib/acoustic-signal.ts src/lib/dashboard.ts supabase/migrations/202612110003_acoustic_window_visualizations.sql tests/database.test.mjs tests/demo-dashboard.test.mjs
+git diff --cached --check
+git commit -m "Expand SPAMS acoustic acquisitions and add signal analysis"
+git push origin main
+```
+
+Use the existing Vercel project serving `spams-tawny.vercel.app`. If it deploys from `main`, verify the deployment for the new commit. For manual deployment, authenticate with `vercel login`, run `vercel link` and select the existing project, then run `vercel --prod` from that checkout. The Production environment needs `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `SPAMS_DEMO_TOKEN`. Open `/development/acoustic`, load results, and check the ten-event history plus a node, phase and window selection in Acoustic Signal Analysis.

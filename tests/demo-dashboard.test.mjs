@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bearerToken, validDemoToken } from "../src/lib/server/demo-auth.ts";
+import { acquisitionTimestamp, parseAcousticSelection, recordingPhase } from "../src/lib/acoustic-signal.ts";
 import {
   completedAcousticDemoResult,
   parseAcousticDemoResponse,
@@ -80,6 +81,7 @@ test("demo dashboard accepts missing measurements but rejects invalid model prov
     completedAcousticDemoResult({ ...event, processing_status: "incomplete" }),
     undefined,
   );
+  assert.equal(completedAcousticDemoResult({ ...event, upload_status: "failed" }), undefined);
   assert.throws(() =>
     parseAcousticDemoResponse({
       events: [{
@@ -102,4 +104,27 @@ test("demo dashboard accepts missing measurements but rejects invalid model prov
       }],
     }),
   );
+});
+
+test("acoustic recording selection respects node, phase and zero-based window boundaries", () => {
+  const event = "22d264e2-3e7d-5c7a-9e6e-554d67d72f96";
+  const parse = (query) => parseAcousticSelection(new URLSearchParams(`event=${event}&${query}`));
+  assert.deepEqual(parse("node=1"), { event, node: 1, phase: null, window: null });
+  assert.deepEqual(parse("node=2&phase=feeding&window=10"), { event, node: 2, phase: "feeding", window: 10 });
+  assert.equal(parse("node=3"), null);
+  assert.equal(parse("node=1&phase=baseline"), null);
+  assert.equal(parse("node=1&phase=unknown&window=0"), null);
+  assert.equal(parse("node=2&phase=observation&window=-1"), null);
+  assert.deepEqual([0, 9, 10, 19, 20, 49, 50].map((index) => recordingPhase(index, 50, 50, 150)), [
+    "baseline", "baseline", "feeding", "feeding", "observation", "observation", null,
+  ]);
+  assert.equal(recordingPhase(0, 51, 50, 150), null);
+  assert.equal(recordingPhase(7, 35, 60, 155), "feeding");
+});
+
+test("acoustic timestamps distinguish same-day events in Philippine local time", () => {
+  const early = acquisitionTimestamp("2026-12-11T00:00:00Z", true);
+  const late = acquisitionTimestamp("2026-12-11T00:15:00Z", true);
+  assert.match(early, /08:00/);
+  assert.match(late, /08:15/);
 });

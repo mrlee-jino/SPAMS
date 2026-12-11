@@ -87,7 +87,7 @@ For Raspberry Pi deployment, use a compatible Python and model dependency set, c
 
 The approved development-only worker generates provenance-marked ADC records (no response or observer label is assigned), uploads binary windows in bounded batches to the existing `adc_waveform_windows.adc_samples` bytea column, reconstructs the paired event, filters 200–6,000 Hz, extracts features, and runs the frozen synthetic V2 model as an experimental demonstration. It reuses the existing `acquisition_events` and `adc_waveform_windows` tables, and never writes to the existing `feeding_predictions` tree-vote table. Generated sensor and feeding-context fields are simulated, and this workflow does not validate field feature compatibility or response accuracy.
 
-One event contains 100 binary windows: 50 per node, 80,000 samples/window, uint16 little-endian storage, and 16 MB of raw bytes. Forty events need at least 640 MB before storage overhead. Generate only one until the deployed private-bucket quota and available capacity have been verified.
+One event contains 100 binary windows with 50 per node, 80,000 samples per window, uint16 little-endian storage and 16 MB of raw bytes. Forty events need at least 640 MB before storage overhead. Measure available PostgreSQL database capacity before generating and uploading additional events.
 
 ```powershell
 # Generate one deterministic paired event and process locally without Supabase credentials
@@ -113,7 +113,7 @@ The deployed schema already contains `acquisition_events` and `adc_waveform_wind
 
 The first local integration event completed with a `Strong Response` prediction and uncalibrated scores (No Detectable 0.0725, Weak 0.0598, Moderate 0.2745, Strong 0.5931). No response/observer label exists for this generated event, so the prediction has no accuracy interpretation. It verifies only local pipeline execution.
 
-Cloud integration status: the user applied the corrected migration; the worker uploaded `adc-demo-v1-0024`, processed it, and verified 100 windows (50 per node) plus exactly one result. It produced the same experimental `Strong Response` output. A production-server authorized request to `/api/development/acoustic` returned HTTP 200 with this event; an unauthenticated request returned HTTP 401. The real response passes the dashboard parser. The first development-server request timed out during route compilation, but production API/database access succeeds. Do not generate or upload more events until current Supabase capacity is confirmed; the previous capacity measurement predates the existing event upload.
+For the original cloud integration, the user applied the corrected migration and the laptop worker completed `adc-demo-v1-0024` with 100 windows and one experimental `Strong Response` output. The production API returned HTTP 200 with authorization and HTTP 401 without it. The authenticated response passed the dashboard parser. The subsequent ten-event workflow is documented below.
 
 Apply `supabase/migrations/202612110002_generated_waveform_processing.sql` after verifying migration history. The SQL is additive and repeat-safe for the inspected event/window schema; it preserves existing rows and RLS, and adds no Storage bucket. If the migration is already marked applied, do not edit migration history blindly—verify that the results table, checksum column, and worker functions exist first. Set `NEXT_PUBLIC_SUPABASE_URL` to the project API URL from Supabase project settings (usually `https://<project-ref>.supabase.co`), not the `supabase.com` website. Keep `SUPABASE_SECRET_KEY` server-side and out of Git; the web page at `/development/acoustic` prompts for `SPAMS_DEMO_TOKEN` and sends it only in an Authorization header. It does not persist the token. Do not copy secret values into command history or documentation; use the OS secret store or a protected environment in normal operation.
 
@@ -203,34 +203,24 @@ For Vercel, configure these project environment variables:
 
 Keep the secret key and demo token unprefixed and out of Git/browser bundles. `.env` is Git-ignored, and neither server-secret variable name appeared in `.next/static/chunks`. Prefer enabling the demo token only for a protected Preview deployment unless private production access is explicitly required. No commit or deployment was made.
 
-### Preparing nine more events (capacity confirmation required)
+### Ten-event acquisition dataset
 
-The existing event `adc-demo-v1-0024` (pattern index 23, `bouts`) counts as 1 of 10. The proposed additional indices are `2, 8, 11, 16, 20, 27, 30, 34, 38`; these span the generator's four activity families and are fixed independently of classifier outputs. They generate event IDs `adc-demo-v1-0003`, `0009`, `0012`, `0017`, `0021`, `0028`, `0031`, `0035`, and `0039`. Do not run these commands until the user confirms current Supabase capacity. Nine events need at least 144 MB of raw database capacity, plus PostgreSQL overhead and headroom; JSON hex transfer is about twice the raw sample payload. The previous 46 MB-used report predates the existing cloud upload. The generator's `generate-one` command has no remote capacity check; `generate-batch` only compares a user-supplied capacity number to contiguous batch size and does not query Supabase.
+The original `adc-demo-v1-0024` is one of ten acquisition events. Fixed additional pattern indices `2, 8, 11, 16, 20, 27, 30, 34, 38` represent the generator's quiet, intermittent, bouts and sustained families. A paired event stores 16,000,000 binary bytes across 100 windows before PostgreSQL overhead. The nine additions require 144 MB before overhead. The live capacity check uses `select sum(pg_database_size(datname)) from pg_database` against the Supabase project. Generation, upload and `process-one` run one event at a time against the same frozen random forest bundle. The separate legacy simulation event is outside this dataset.
 
-After confirming the current free capacity is sufficient, run from the repository root in PowerShell:
+### Backfill acoustic window visualizations
+
+Apply `supabase/migrations/202612110003_acoustic_window_visualizations.sql` to a database that already has the waveform-processing migration. Backfill completed acquisition events with the laptop's configured service credentials:
 
 ```powershell
-$AvailableDatabaseCapacityMB = [double](Read-Host "Enter confirmed free Supabase database capacity in MB")
-if ($AvailableDatabaseCapacityMB -lt 144) { throw "At least 144 MB raw capacity plus storage overhead and safety headroom is required." }
-$python = ".\ml\.venv\Scripts\python.exe"
-$patterns = @(2, 8, 11, 16, 20, 27, 30, 34, 38)
-
-# Generate locally only after the capacity confirmation above.
-foreach ($index in $patterns) {
-    & $python ml\run.py worker generate-one --pattern-index $index --seed 20261211
-    if ($LASTEXITCODE -ne 0) { throw "Generation failed for pattern $index." }
-}
-
-# Upload each event only after confirming the generated local bundles.
-foreach ($index in $patterns) {
-    $eventId = "adc-demo-v1-{0:D4}" -f ($index + 1)
-    & $python ml\run.py worker upload "ml\data\generated_acquisition\v1\$eventId"
-    if ($LASTEXITCODE -ne 0) { throw "Upload failed for $eventId." }
-}
-
-# Process uploaded events idempotently.
-& $python ml\run.py worker process-all
-if ($LASTEXITCODE -ne 0) { throw "Cloud processing did not complete successfully." }
+.\ml\.venv\Scripts\python.exe ml\run.py worker visualize
 ```
 
-No additional events were generated or uploaded as part of this dashboard task. No Vercel deployment or Git commit was made.
+Use `visualize --event-id adc-demo-v1-0024` to target one completed event. The command verifies ADC checksums, recording metadata, pairing, and phase alignment before publishing summaries. It skips already published schema 1 summaries and can resume after an interrupted batch. It does not rerun classification. Supabase stores only one summary per event, node and zero-based window index.
+
+The stored indices are 0–9 for Baseline, 10–19 for Feeding Introduction and 20–49 for Post-Introduction Observation. Bounds are checked against each event's 50/50/150-second metadata. Each envelope stores 250 min/max pairs, one pair per 320 samples (20 ms), for both the normalized raw signal and the 200–6,000 Hz filtered waveform. The full-resolution waveform remains in the original `bytea` column.
+
+The spectrum uses the full 80,000-point filtered signal with the mean removed and a periodic Hann taper. Single-sided magnitude is `abs(rfft(x * hann)) / sum(hann)`, doubled for positive-frequency bins except Nyquist. The FFT resolution is 0.2 Hz and Nyquist is 8,000 Hz. Each 25 Hz display bucket retains its strongest original bin and the preview lists up to five full-resolution local peaks. Window spectral centroid, bandwidth and normalized Shannon entropy come from the one-sided power distribution. These metrics are independent of event-level aggregate model features.
+
+The dashboard uses the existing access token with `/api/development/acoustic/signal`. The API lists window metadata for the selected node and sends only one selected visualization summary at a time.
+
+The first hosted backfill published 1,000 summaries occupying about 9.43 MB of PostgreSQL storage including indexes and TOAST. A second run wrote zero summaries. The ten frozen-model results and measured database usage are in [development progress](../DEVELOPMENT_PROGRESS.md).

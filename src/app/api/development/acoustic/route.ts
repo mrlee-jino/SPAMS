@@ -11,7 +11,7 @@ export async function GET(request: Request) {
       process.env.SPAMS_DEMO_TOKEN,
     )
   ) {
-    return json({ error: "Development demo authorization required." }, 401);
+    return json({ error: "Acoustic monitoring authorization required." }, 401);
   }
   try {
     const client = deviceSupabase();
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       .order("started_at", { ascending: false })
       .limit(100);
     if (result.error) {
-      return json({ error: "Generated acquisition results could not be loaded." }, 503);
+      return json({ error: "Acquisition results could not be loaded." }, 503);
     }
     return json({
       events: result.data.map((event) => ({
@@ -34,6 +34,6 @@ export async function GET(request: Request) {
       })),
     });
   } catch {
-    return json({ error: "Development demo storage is not configured." }, 503);
+    return json({ error: "Acquisition storage is unavailable." }, 503);
   }
 }

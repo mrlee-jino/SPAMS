@@ -13,9 +13,10 @@ from .event_fusion import build_event_features
 from .model_runner import load_model, predict_features
 from .result_publisher import publish_local_result, upsert_supabase_result
 from .supabase_client import (
-    claim_event, create_supabase_client, fetch_cloud_event, set_event_status,
+    _execute, claim_event, create_supabase_client, fetch_cloud_event, set_event_status,
     upload_generated_event,
 )
+from .visualizations import publish_missing_visualizations
 from .waveform_generator import generate_event
 from .waveform_loader import (
     IncompleteWaveformError, LoadedEvent, WaveformWindow, decode_adc_samples,
@@ -132,6 +133,21 @@ def process_one(retry_failed: bool = False) -> int:
         raise
 
 
+def visualize_completed_events(event_key: str | None = None) -> None:
+    client = create_supabase_client()
+    query = (client.table("acquisition_events").select("id,event_id")
+             .eq("source", "generated_demo").eq("processing_status", "completed")
+             .eq("upload_status", "complete").order("started_at"))
+    if event_key:
+        query = query.eq("event_id", event_key)
+    events = _execute(query)
+    if event_key and not events:
+        raise ValueError(f"Completed acquisition event {event_key} was not found.")
+    for event in events:
+        count = publish_missing_visualizations(client, event["id"], _event_from_cloud)
+        print(f"{event['event_id']}: {count} visualization summaries written.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
@@ -155,6 +171,8 @@ def main():
     for name in ("process-one", "retry-failed"):
         subparsers.add_parser(name)
     subparsers.add_parser("process-all")
+    visualize = subparsers.add_parser("visualize")
+    visualize.add_argument("--event-id", help="Summarize just this completed acquisition event.")
     poll = subparsers.add_parser("poll")
     poll.add_argument("--interval-seconds", type=int, default=30)
     args = parser.parse_args()
@@ -177,6 +195,8 @@ def main():
     elif args.action == "process-all":
         while process_one():
             pass
+    elif args.action == "visualize":
+        visualize_completed_events(args.event_id)
     else:
         while True:
             if not process_one():
